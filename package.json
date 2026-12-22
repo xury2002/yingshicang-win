@@ -1,6 +1,6 @@
 {
   "name": "yingshicang-win",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "致敬影视仓 - Windows 影视仓风格聚合播放器，支持 TVBox 多仓配置、csp 虫包与网盘原画播放",
   "main": "./out/main/index.js",
   "license": "MIT",
