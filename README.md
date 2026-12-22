@@ -89,7 +89,7 @@ npm install
 npm run build:win
 ```
 
-> 源码仓库默认不包含 JVM companion 运行时二进制（JRE、companion jar、FishGuard `.so`），这些文件随 Releases 安装包分发。自行从源码构建时，需要准备 `resources/companion/` 目录。
+> 源码仓库已包含 `resources/companion/` 运行时二进制（JRE、companion jar、FishGuard `.so`），可直接从源码构建；较大文件也被 GitHub 标为超过 50 MB 推荐限制，如需瘦身可改用 Git LFS 或仅从 Releases 获取安装包。
 
 ---
 
