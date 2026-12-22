@@ -1777,6 +1777,15 @@
   color: var(--danger);
 }
 
+.live-channel-speed {
+  color: var(--success, #16a34a);
+  font-weight: 600;
+}
+
+.live-channel.active .live-channel-speed {
+  color: rgba(255, 255, 255, 0.9);
+}
+
 .live-channel.active .live-channel-dead {
   color: rgba(255, 255, 255, 0.85);
 }
