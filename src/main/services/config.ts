@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { existsSync, promises as fs } from 'node:fs'
 import { join } from 'node:path'
+import { domainToASCII } from 'node:url'
 import type {
   ConfigSource,
   HeaderRule,
@@ -11,7 +12,7 @@ import type {
   Site,
   SiteType
 } from '@shared/types'
-import { fetchJson } from './http'
+import { DEFAULT_UA, decodeResponse, parseLooseJson, request } from './http'
 
 /**
  * 配置解析层：同时吃 TVBox 兼容方言与本项目简洁方言。
@@ -79,6 +80,20 @@ function normalizeHttpUrl(raw: string): string {
   if (/^https?:\/\//i.test(s)) return s
   if (/^[\w.-]+\.[a-z]{2,}/i.test(s)) return `https://${s}`
   return ''
+}
+
+/** 中文域名必须转成 punycode，否则 Node/Chromium 的 DNS 解析会直接失败 */
+function normalizeFetchUrl(raw: string): string {
+  const s = raw.trim()
+  if (!s) return ''
+  try {
+    const u = new URL(s)
+    const ascii = domainToASCII(u.hostname)
+    if (ascii) u.hostname = ascii
+    return u.toString()
+  } catch {
+    return s
+  }
 }
 
 function parseExtObject(rawExt: unknown): Record<string, any> | null {
@@ -553,6 +568,74 @@ export function extractWarehouses(
   return out.length ? out : null
 }
 
+/**
+ * 少数老牌订阅域名会迁移或失效。这里只做「地址迁移」，不内置任何影视内容：
+ * 用户仍填原来的地址，客户端在同步时自动依次尝试已知可用镜像。
+ */
+const SOURCE_ALIASES: Array<{ match: RegExp; urls: string[] }> = [
+  {
+    match: /摸鱼|y456y/i,
+    urls: [
+      'http://www.y456y.com/',
+      'http://我不是.摸鱼儿.top/',
+      'http://摸鱼儿.cc/'
+    ]
+  },
+  {
+    match: /饭太硬|fty/i,
+    urls: [
+      'http://www.饭太硬.com/tv/',
+      'http://饭太硬.top/tv',
+      'http://www.饭太硬.cc/tv',
+      'https://tv.tongjq.site/config'
+    ]
+  }
+]
+
+/** 单次拉取并解析配置，错误信息保留内容类型，避免只报 JSON.parse 的晦涩提示 */
+async function fetchConfigCandidate(url: string, ua: string, timeout: number): Promise<unknown> {
+  let res
+  try {
+    res = await request(url, {
+      timeout,
+      header: { 'User-Agent': ua, Accept: 'application/json,text/plain,*/*' },
+      allowHttpError: true
+    })
+  } catch (err) {
+    const msg = (err as Error).message || ''
+    if (/fetch failed|ENOTFOUND|EAI_AGAIN/i.test(msg)) {
+      throw new Error('网络连接失败（域名可能已失效或被网络拦截）')
+    }
+    throw err
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+
+  const buffer = res.buffer
+  const contentType = String(res.headers['content-type'] ?? '')
+  const isJpeg = buffer.length > 2 && buffer[0] === 0xff && buffer[1] === 0xd8
+  const isPng = buffer.length > 4 && buffer[0] === 0x89 && buffer[1] === 0x50
+  const isBinaryType =
+    /^image\//i.test(contentType) ||
+    /^application\/(octet-stream|zip|pdf|wasm)/i.test(contentType) ||
+    /^audio\//i.test(contentType) ||
+    /^video\//i.test(contentType)
+  if (isJpeg || isPng || isBinaryType) {
+    throw new Error(`返回的是${isJpeg ? ' JPEG 图片' : isPng ? ' PNG 图片' : `「${contentType || '二进制'}」`}，不是 JSON 配置`)
+  }
+
+  const text = decodeResponse(res, 'utf-8')
+  try {
+    return parseLooseJson(text)
+  } catch {
+    const clean = text.replace(/^\uFEFF/, '').trim().replace(/[\x00-\x1f]+/g, ' ')
+    if (/^</.test(clean)) {
+      throw new Error('返回的是网页/HTML，不是 JSON 配置（该地址可能已失效或需要特定 UA）')
+    }
+    const snippet = clean.slice(0, 80)
+    throw new Error(`返回内容不是合法 JSON${snippet ? `：${snippet}` : ''}`)
+  }
+}
+
 async function fetchConfigJson(
   url: string,
   kind: 'url' | 'file',
@@ -562,17 +645,31 @@ async function fetchConfigJson(
     const text = await fs.readFile(url, 'utf-8')
     return JSON.parse(text.replace(/^\uFEFF/, ''))
   }
-  // TVBox 生态的配置地址普遍按 UA 区分返回内容：okhttp 才给 JSON，
-  // 浏览器 UA 往往被下发反爬网页（实测摸鱼儿源即如此），所以先用 okhttp 试。
-  try {
-    return await fetchJson(url, { timeout, header: { 'User-Agent': 'okhttp/3.15' } })
-  } catch (first) {
-    try {
-      return await fetchJson(url, { timeout })
-    } catch {
-      throw first
+
+  // 同一地址先按 TVBox 生态惯例用 okhttp UA 试，再退回浏览器 UA。
+  // 老域名失效时自动尝试已知迁移地址，避免用户重复手动改订阅。
+  const candidates: string[] = []
+  const push = (value: string): void => {
+    const normalized = normalizeFetchUrl(value)
+    if (normalized && !candidates.includes(normalized)) candidates.push(normalized)
+  }
+  push(url)
+  for (const alias of SOURCE_ALIASES) {
+    if (alias.match.test(url)) alias.urls.forEach(push)
+  }
+
+  const eachTimeout = Math.max(5, Math.min(timeout, 8))
+  let lastError = '未知错误'
+  for (const candidate of candidates) {
+    for (const ua of ['okhttp/3.15', DEFAULT_UA]) {
+      try {
+        return await fetchConfigCandidate(candidate, ua, eachTimeout)
+      } catch (err) {
+        lastError = (err as Error).message
+      }
     }
   }
+  throw new Error(`配置源获取失败：${lastError}`)
 }
 
 /**
