@@ -24,6 +24,48 @@ const PROVIDER_LABEL: Record<LiveNearbyProvider, string> = {
   mobile: '移动'
 }
 
+/** 连接测试 / 播放起播超时（秒）：10 秒连不上就自动切下一条最快线路 */
+const CONNECT_TIMEOUT = 10
+
+type LiveCategory = 'all' | 'cctv' | 'satellite' | 'other'
+
+/** 把频道按央视 / 地方卫视归类（优先看频道名，再看原始分组名） */
+function categoryOf(name: string, group = ''): Exclude<LiveCategory, 'all'> {
+  const text = `${group} ${name}`
+  if (/CCTV|央视|中央|CHC|电影频道/i.test(text)) return 'cctv'
+  if (/卫视|卫星/.test(text)) return 'satellite'
+  return 'other'
+}
+
+/** 一个频道所有线路里实测最快的一条延迟（毫秒） */
+function bestLatency(channel: LiveChannelEntry, table: HealthMap): number | undefined {
+  let best: number | undefined
+  for (const u of channel.urls) {
+    if (!isHttpUrl(u.url)) continue
+    const h = table[u.url]
+    if (h?.ok && (best === undefined || h.ms < best)) best = h.ms
+  }
+  return best
+}
+
+/**
+ * 按实测速度给频道的线路排序：已测通且最快的在前，未测的次之，已测挂的在最后。
+ * 「连不上就切下一个速度最快的源」与「按速度排序」都依赖这个顺序。
+ */
+function rankedLines(channel: LiveChannelEntry, table: HealthMap): number[] {
+  return channel.urls
+    .map((u, i) => {
+      const h = isHttpUrl(u.url) ? table[u.url] : undefined
+      return { i, ok: h?.ok ? true : false, unknown: !h, ms: h?.ms ?? Number.MAX_SAFE_INTEGER }
+    })
+    .sort((a, b) => {
+      if (a.ok !== b.ok) return a.ok ? -1 : 1
+      if (a.unknown !== b.unknown) return a.unknown ? -1 : 1
+      return a.ms - b.ms
+    })
+    .map((x) => x.i)
+}
+
 /** 一个频道整体的线路状态 */
 interface ChannelHealth {
   ok: number
@@ -106,7 +148,7 @@ export function Live(): JSX.Element {
     void loadLive()
   }, [loadLive])
 
-  const groups = live?.groups ?? []
+  const rawGroups = live?.groups ?? []
 
   useEffect(() => {
     savedLiveUi.group = group
@@ -126,20 +168,71 @@ export function Live(): JSX.Element {
       .catch(() => undefined)
   }, [live])
 
-  // 分组默认落在第一个（频道最多的那个）
+  /**
+   * 聚合所有来源（订阅里的直播 + 周边运营商按省份拉取的源）并归类。
+   * 同名频道合并成多线路卡片，方便逐条测速、挑最快的一条播放。
+   */
+  const mergedPool = useMemo(() => {
+    const map = new Map<string, LiveChannelEntry>()
+    const add = (name: string, groupName: string, url: string, source: string): void => {
+      const key = name.trim()
+      if (!key || !url) return
+      const existing = map.get(key)
+      if (existing) {
+        if (!existing.urls.some((u) => u.url === url)) existing.urls.push({ url, source })
+      } else {
+        map.set(key, { name: key, group: groupName, urls: [{ url, source }] })
+      }
+    }
+    for (const g of rawGroups) {
+      for (const c of g.channels) {
+        for (const u of c.urls) add(c.name, c.group, u.url, u.source)
+      }
+    }
+    for (const nc of nearbyChannels) {
+      add(nc.name, nc.group || '周边运营商', nc.url, nc.source)
+    }
+    return [...map.values()]
+  }, [rawGroups, nearbyChannels])
+
+  /** 央视 / 地方卫视 / 其他频道三类，聚合各地同名频道 */
+  const categoryGroups = useMemo(() => {
+    const buckets: Record<Exclude<LiveCategory, 'all'>, LiveChannelEntry[]> = {
+      cctv: [],
+      satellite: [],
+      other: []
+    }
+    for (const c of mergedPool) buckets[categoryOf(c.name, c.group)].push(c)
+    return [
+      { name: 'cctv', label: '央视', channels: buckets.cctv },
+      { name: 'satellite', label: '地方卫视', channels: buckets.satellite },
+      { name: 'other', label: '其他频道', channels: buckets.other }
+    ]
+  }, [mergedPool])
+
+  // 默认落在「央视」；保留会话内选中的分类
   useEffect(() => {
-    if (!groups.length) return
-    if (group && groups.some((g) => g.name === group)) return
-    setGroup(groups[0].name)
-  }, [groups, group])
+    if (categoryGroups.some((g) => g.name === group)) return
+    setGroup('cctv')
+  }, [categoryGroups, group])
 
   const channels = useMemo(() => {
     const word = kw.trim().toLowerCase()
-    const all = groups.flatMap((g) => g.channels)
-    if (word) return all.filter((c) => c.name.toLowerCase().includes(word))
-    if (!group) return all
-    return groups.find((g) => g.name === group)?.channels ?? []
-  }, [groups, group, kw])
+    const base = word
+      ? mergedPool.filter((c) => c.name.toLowerCase().includes(word))
+      : group === 'all'
+        ? mergedPool
+        : categoryGroups.find((g) => g.name === group)?.channels ?? []
+    // 按实测最快延迟排序；未测的排在已测通的后面
+    return [...base].sort((a, b) => {
+      const am = bestLatency(a, health)
+      const bm = bestLatency(b, health)
+      if (am === undefined && bm === undefined) return 0
+      if (am === undefined) return 1
+      if (bm === undefined) return -1
+      return am - bm
+    })
+  }, [mergedPool, categoryGroups, group, kw, health])
 
   /** 某条线路的体检结果，用来在切线路的 chip 上打点 */
   const urlHealth = useCallback(
@@ -148,14 +241,17 @@ export function Live(): JSX.Element {
   )
 
   const probe = useCallback(
-    async (urls: string[], options?: { force?: boolean }): Promise<HealthMap | null> => {
+    async (urls: string[], options?: { force?: boolean; timeout?: number }): Promise<HealthMap | null> => {
       if (!urls.length) return null
       try {
-        const next = await window.api.live.probe(urls, options)
+        const next = await window.api.live.probe(urls, {
+          timeout: CONNECT_TIMEOUT,
+          ...options
+        })
         setHealth(next)
         return next
       } catch (err) {
-        notify(`线路体检失败：${(err as Error).message}`, 'danger')
+        notify(`连接测试失败：${(err as Error).message}`, 'danger')
         return null
       }
     },
@@ -163,22 +259,21 @@ export function Live(): JSX.Element {
   )
 
   /**
-   * 后台预热：公开直播源里死链很多，与其等用户一条条点，不如一进分组就悄悄
-   * 把它们试出来 —— 死频道自动沉下去，能播的线路在点开前就标好。
-   * 只预热前 60 个频道，否则「地方频道」一个分组 247 个会探很久。
+   * 后台连接测速：公开直播源里死链很多，与其等用户一条条点，不如一进分类就悄悄
+   * 把它们试出来 —— 死频道自动沉下去，并按实测速度排好最快线路。
    */
   const warm = useCallback(
-    async (list: LiveChannelEntry[]): Promise<void> => {
+    async (list: LiveChannelEntry[], force = false): Promise<void> => {
       const urls = [...new Set(list.flatMap((c) => c.urls.map((u) => u.url)))]
         .filter(isHttpUrl)
-        .filter((u) => !warmedRef.current.has(u))
+        .filter((u) => force || !warmedRef.current.has(u))
       if (!urls.length) return
       for (const u of urls) warmedRef.current.add(u)
       setProbing(true)
       try {
         // 主进程单次上限 60 条，这里再分小批，避免把同一条 CDN 打限速
         for (let i = 0; i < urls.length; i += 30) {
-          const next = await probe(urls.slice(i, i + 30))
+          const next = await probe(urls.slice(i, i + 30), { force })
           if (!next) break
         }
       } finally {
@@ -239,11 +334,28 @@ export function Live(): JSX.Element {
   const url = resolved?.url ?? ''
 
   // 播放器事件处理里要读到「最新一次选择」，而播放器实例只在 url 变化时重建，
-  // 用 ref 兜住，免得同一条地址被两条线路共用时拿到过期的 lineIndex。
-  const latestRef = useRef({ picked, lineIndex })
+  // 用 ref 兜住，免得同一条地址被两条线路共用时拿到过期的 lineIndex / health。
+  const latestRef = useRef({ picked, lineIndex, health })
   useEffect(() => {
-    latestRef.current = { picked, lineIndex }
-  }, [picked, lineIndex])
+    latestRef.current = { picked, lineIndex, health }
+  }, [picked, lineIndex, health])
+
+  /** 10 秒连不上或拉流失败时，切到「下一条速度最快」的线路 */
+  const switchToNextFastest = useCallback(
+    (cur: LiveChannelEntry, fromIdx: number, table: HealthMap, reason: string): boolean => {
+      const ranked = rankedLines(cur, table).filter(
+        (i) => i !== fromIdx && isHttpUrl(cur.urls[i].url)
+      )
+      const alive = ranked.filter((i) => table[cur.urls[i].url]?.ok)
+      const unknown = ranked.filter((i) => !table[cur.urls[i].url])
+      const next = alive[0] ?? unknown[0]
+      if (next === undefined) return false
+      setLineIndex(next)
+      notify(`${cur.name}：${reason}，已切到下一条最快线路（${next + 1}/${cur.urls.length}）`, 'warn')
+      return true
+    },
+    [notify]
+  )
 
   // 换频道/换线路时重建播放器实例 —— Artplayer 的 url 不支持热切换 hls 流
   useEffect(() => {
@@ -258,45 +370,59 @@ export function Live(): JSX.Element {
       live: true
     })
     artRef.current = art
-    art.on('video:error', () => {
-      const { picked: cur, lineIndex: idx } = latestRef.current
-      const total = cur?.urls.length ?? 0
-      // 这条拉不起来就自己换下一条 —— 这正是「很多都不能观看」的地方，
-      // 不该让人一条条手动试
-      if (cur && idx + 1 < total) {
-        setLineIndex(idx + 1)
-        notify(`这条线路拉不起来，已自动换到第 ${idx + 2} / ${total} 条`, 'warn')
-        return
+
+    // 10 秒还没真正开始播放就自动换下一条最快的源
+    let watchdog: ReturnType<typeof setTimeout> | null = null
+    const clearWatchdog = (): void => {
+      if (watchdog) {
+        clearTimeout(watchdog)
+        watchdog = null
       }
+    }
+    const onPlaying = (): void => clearWatchdog()
+    art.on('video:canplay', onPlaying)
+    art.on('video:playing', onPlaying)
+    art.on('video:error', () => {
+      clearWatchdog()
+      const { picked: cur, lineIndex: idx, health: table } = latestRef.current
+      if (cur && switchToNextFastest(cur, idx, table, '线路连接失败')) return
       art.notice.show = '这个频道拉流失败，换一条线路试试'
     })
+    watchdog = setTimeout(() => {
+      const { picked: cur, lineIndex: idx, health: table } = latestRef.current
+      if (cur && switchToNextFastest(cur, idx, table, `${CONNECT_TIMEOUT} 秒未连通`)) return
+      art.notice.show = `${CONNECT_TIMEOUT} 秒未连通，可换个频道或先做连接测速`
+    }, CONNECT_TIMEOUT * 1000)
+
     return () => {
+      clearWatchdog()
       artRef.current = null
       art.destroy(false)
     }
-  }, [url, resolved?.referer, settings?.accent, notify, picking, resolving, resolveError])
+  }, [url, resolved?.referer, settings?.accent, notify, picking, resolving, resolveError, switchToNextFastest])
 
-  /** 点频道：先挑一条体检通过的线路，没有就当场探一遍 */
+  /** 点频道：按实测速度挑最快的线路，没测过就先当场测速 */
   const play = useCallback(
     async (channel: LiveChannelEntry): Promise<void> => {
       setPicked(channel)
       setPickSeq((n) => n + 1)
 
-      const known = channel.urls.findIndex((u) => isHttpUrl(u.url) && health[u.url]?.ok)
-      if (known >= 0) {
-        setLineIndex(known)
-        return
-      }
-      setLineIndex(0)
+      const ranked = rankedLines(channel, health)
+      const fastest =
+        ranked.find((i) => isHttpUrl(channel.urls[i].url) && health[channel.urls[i].url]?.ok) ??
+        ranked[0] ??
+        0
+      setLineIndex(fastest)
+      if (health[channel.urls[fastest]?.url]?.ok) return
 
       const urls = channel.urls.map((u) => u.url).filter(isHttpUrl)
       if (!urls.length) return
       setPicking(true)
       try {
-        const next = await probe(urls)
-        const hit = next ? channel.urls.findIndex((u) => next[u.url]?.ok) : -1
-        if (hit > 0) setLineIndex(hit)
-        else if (next && hit < 0) {
+        const next = await probe(urls, { timeout: CONNECT_TIMEOUT })
+        const hit = next ? rankedLines(channel, next).find((i) => next[channel.urls[i].url]?.ok) : undefined
+        if (hit !== undefined && hit > 0) setLineIndex(hit)
+        else if (next && hit === undefined) {
           notify(`${channel.name}：${urls.length} 条线路都没拉起来，可以换一个频道试试`, 'warn')
         }
       } finally {
@@ -371,11 +497,11 @@ export function Live(): JSX.Element {
     await window.api.live.clearHealth()
     warmedRef.current = new Set()
     setHealth({})
-    const list = channels.slice(0, 60)
-    notify(`正在重新体检 ${list.length} 个频道…`, 'info')
-    await warm(list)
-    notify('体检完成', 'success')
-  }, [channels, warm, notify])
+    const list = mergedPool.slice(0, 120)
+    notify(`正在连接测速 ${list.length} 个频道（${CONNECT_TIMEOUT}s 超时）…`, 'info')
+    await warm(list, true)
+    notify('连接测速完成，已按速度排序', 'success')
+  }, [mergedPool, warm, notify])
 
   /**
    * 判定不可用 = 所有能探的线路都探过且全挂、又没有房间号线路可试。
@@ -421,7 +547,7 @@ export function Live(): JSX.Element {
   }
 
   const failed = live?.sources.filter((s) => s.error) ?? []
-  const channelCount = groups.reduce((n, g) => n + g.channels.length, 0)
+  const channelCount = mergedPool.length
 
   return (
     <div className="page">
@@ -431,14 +557,14 @@ export function Live(): JSX.Element {
           <div className="page-sub">
             {liveLoading
               ? '正在拉取频道列表…'
-              : `${groups.length} 个分组 · ${channelCount} 个频道 · 来自 ${live?.sources.length ?? 0} 个直播源`}
+              : `央视 ${categoryGroups[0].channels.length} · 地方卫视 ${categoryGroups[1].channels.length} · 共 ${channelCount} 个频道（各地源已聚合，按测速排序）`}
           </div>
         </div>
         <div className="page-actions">
           {probing ? (
             <span className="page-actions-note">
               <span className="spin" />
-              正在体检线路…
+              正在连接测速…
             </span>
           ) : null}
           <button
@@ -448,7 +574,7 @@ export function Live(): JSX.Element {
             onClick={() => void recheck()}
           >
             <Icon name="check" size={14} />
-            体检线路
+            连接测速（10s）
           </button>
           <button
             type="button"
@@ -617,20 +743,33 @@ export function Live(): JSX.Element {
               />
             </div>
             <div className="live-group-list">
-              {groups.map((g) => (
-                <button
-                  type="button"
-                  key={g.name}
-                  className={`live-group${!kw && g.name === group ? ' active' : ''}`}
-                  onClick={() => {
-                    setKw('')
-                    setGroup(g.name)
-                  }}
-                >
-                  <span className="grow truncate">{g.name}</span>
-                  <span className="live-group-count">{g.channels.length}</span>
-                </button>
-              ))}
+              <button
+                type="button"
+                className={`live-group${!kw && group === 'all' ? ' active' : ''}`}
+                onClick={() => {
+                  setKw('')
+                  setGroup('all')
+                }}
+              >
+                <span className="grow truncate">全部频道</span>
+                <span className="live-group-count">{mergedPool.length}</span>
+              </button>
+              {categoryGroups
+                .filter((g) => g.channels.length)
+                .map((g) => (
+                  <button
+                    type="button"
+                    key={g.name}
+                    className={`live-group${!kw && g.name === group ? ' active' : ''}`}
+                    onClick={() => {
+                      setKw('')
+                      setGroup(g.name)
+                    }}
+                  >
+                    <span className="grow truncate">{g.label}</span>
+                    <span className="live-group-count">{g.channels.length}</span>
+                  </button>
+                ))}
             </div>
           </aside>
 
@@ -718,7 +857,7 @@ export function Live(): JSX.Element {
             <div className="panel panel-body-pad live-channels-panel">
               <div className="live-channels-head">
                 <span>
-                  共 {channels.length} 个频道
+                  共 {channels.length} 个频道 · 已按连接速度排序
                   {hidden.length ? ` · 其中 ${hidden.length} 个没探到可用线路` : ''}
                 </span>
                 <span className="grow" />
@@ -740,17 +879,20 @@ export function Live(): JSX.Element {
                     health
                   )
                   const dead = h.ok === 0 && h.unknown === 0
+                  const ms = bestLatency(c, health)
                   return (
                     <button
                       type="button"
                       key={`${c.group}::${c.name}`}
                       className={`live-channel${picked?.name === c.name ? ' active' : ''}${dead ? ' is-dead' : ''}`}
-                      title={h.ok ? `${h.ok} 条线路已确认可用` : undefined}
+                      title={h.ok ? `${h.ok} 条线路已确认可用${ms !== undefined ? `，最快 ${ms}ms` : ''}` : undefined}
                       onClick={() => void play(c)}
                     >
                       <span className="live-channel-name truncate">{c.name}</span>
                       {dead ? (
                         <span className="live-channel-lines live-channel-dead">不可用</span>
+                      ) : ms !== undefined ? (
+                        <span className="live-channel-lines live-channel-speed">{ms}ms</span>
                       ) : c.urls.length > 1 ? (
                         <span className="live-channel-lines">
                           {h.ok ? `${h.ok}/${c.urls.length} 线` : `${c.urls.length} 线`}
