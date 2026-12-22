@@ -1,0 +1,239 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC } from '@shared/ipc'
+import type {
+  AppInfo,
+  AppSettings,
+  AppUpdateResult,
+  AvailableAppUpdate,
+  CategoryBucket,
+  CategoryPage,
+  CompanionStatus,
+  ConfigSource,
+  DanmakuAnimeOption,
+  DanmakuLoadResult,
+  DanmakuSource,
+  SourcePresetInfo,
+  FavoriteItem,
+  HistoryItem,
+  HomeSection,
+  LibrarySnapshot,
+  LiveResult,
+  LiveResolved,
+  LiveHealth,
+  LiveNearbyProvider,
+  LiveNearbyResult,
+  NetdiskAccountStatus,
+  NetdiskProviderId,
+  PlayerInfo,
+  ParseResult,
+  QrLoginSession,
+  QrPollResult,
+  SearchOptions,
+  SearchProgress,
+  SearchResponse,
+  Site,
+  TestResult,
+  VodDetail
+} from '@shared/types'
+
+const api = {
+  info: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.appInfo),
+  checkForUpdate: (): Promise<AppUpdateResult> => ipcRenderer.invoke(IPC.appCheckUpdate),
+  startupUpdate: (): Promise<AvailableAppUpdate | null> => ipcRenderer.invoke(IPC.appStartupUpdate),
+  dismissStartupUpdate: (): void => ipcRenderer.send(IPC.appDismissStartupUpdate),
+  openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.openExternal, url),
+  window: {
+    getAlwaysOnTop: (): Promise<boolean> => ipcRenderer.invoke(IPC.windowGetAlwaysOnTop),
+    setAlwaysOnTop: (flag: boolean): Promise<boolean> =>
+      ipcRenderer.invoke(IPC.windowSetAlwaysOnTop, flag),
+    syncTheme: (resolved: 'light' | 'dark'): void => ipcRenderer.send(IPC.windowSyncTheme, resolved)
+  },
+
+  settings: {
+    get: (): Promise<AppSettings> => ipcRenderer.invoke(IPC.settingsGet),
+    set: (patch: Partial<AppSettings>): Promise<AppSettings> =>
+      ipcRenderer.invoke(IPC.settingsSet, patch)
+  },
+
+  sources: {
+    list: (): Promise<ConfigSource[]> => ipcRenderer.invoke(IPC.sourcesList),
+    add: (input: { name?: string; url: string; kind?: 'url' | 'file' }): Promise<ConfigSource> =>
+      ipcRenderer.invoke(IPC.sourcesAdd, input),
+    update: (
+      id: string,
+      patch: Partial<Pick<ConfigSource, 'name' | 'url' | 'enabled'>>
+    ): Promise<ConfigSource> => ipcRenderer.invoke(IPC.sourcesUpdate, id, patch),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.sourcesRemove, id),
+    sync: (id: string): Promise<ConfigSource | null> => ipcRenderer.invoke(IPC.sourcesSync, id),
+    syncAll: (): Promise<ConfigSource[]> => ipcRenderer.invoke(IPC.sourcesSyncAll),
+    pickFile: (): Promise<string | null> => ipcRenderer.invoke(IPC.sourcesPickFile),
+    presets: (): Promise<SourcePresetInfo[]> => ipcRenderer.invoke(IPC.sourcesPresets),
+    addPreset: (id: string): Promise<ConfigSource> => ipcRenderer.invoke(IPC.sourcesAddPreset, id),
+    /** 多仓配置源：切换当前子仓并重新同步 */
+    setWarehouse: (id: string, url: string): Promise<ConfigSource | null> =>
+      ipcRenderer.invoke(IPC.sourcesSetWarehouse, id, url)
+  },
+
+  companion: {
+    status: (): Promise<CompanionStatus> => ipcRenderer.invoke(IPC.companionStatus),
+    restart: (): Promise<CompanionStatus> => ipcRenderer.invoke(IPC.companionRestart)
+  },
+
+  sites: {
+    list: (): Promise<Site[]> => ipcRenderer.invoke(IPC.sitesList),
+    setEnabled: (key: string, enabled: boolean): Promise<void> =>
+      ipcRenderer.invoke(IPC.sitesSetEnabled, key, enabled),
+    setAllEnabled: (keys: string[], enabled: boolean): Promise<void> =>
+      ipcRenderer.invoke(IPC.sitesSetAllEnabled, keys, enabled),
+    test: (key: string): Promise<TestResult> => ipcRenderer.invoke(IPC.sitesTest, key)
+  },
+
+  search: {
+    run: (wd: string, options?: SearchOptions): Promise<SearchResponse> =>
+      ipcRenderer.invoke(IPC.searchRun, wd, options),
+    cancel: (): Promise<void> => ipcRenderer.invoke(IPC.searchCancel),
+    /** 订阅进度事件，返回取消订阅的函数 */
+    onProgress: (cb: (progress: SearchProgress) => void): (() => void) => {
+      const listener = (_e: unknown, progress: SearchProgress): void => cb(progress)
+      ipcRenderer.on(IPC.searchProgress, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.searchProgress, listener)
+      }
+    }
+  },
+
+  detail: {
+    get: (siteKey: string, vodId: string): Promise<VodDetail> =>
+      ipcRenderer.invoke(IPC.detailGet, siteKey, vodId)
+  },
+
+  category: {
+    list: (): Promise<CategoryBucket[]> => ipcRenderer.invoke(IPC.categoryList),
+    browse: (bucket: string, sub = '', page = 1): Promise<CategoryPage> =>
+      ipcRenderer.invoke(IPC.categoryBrowse, bucket, sub, page)
+  },
+
+  home: {
+    /** 首页内容位。force=true 时忽略 10 分钟缓存重新拉 */
+    sections: (force = false): Promise<HomeSection[]> =>
+      ipcRenderer.invoke(IPC.homeSections, force)
+  },
+
+  live: {
+    nearby: (
+      provider: LiveNearbyProvider,
+      provinceKey?: string,
+      sources?: string[]
+    ): Promise<LiveNearbyResult> =>
+      ipcRenderer.invoke(IPC.liveNearby, provider, provinceKey || 'auto', sources ?? []),
+    load: (force = false): Promise<LiveResult> => ipcRenderer.invoke(IPC.liveLoad, force),
+    resolve: (url: string): Promise<LiveResolved> => ipcRenderer.invoke(IPC.liveResolve, url),
+    health: (): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveHealth),
+    probe: (
+      urls: string[],
+      options?: { timeout?: number; force?: boolean }
+    ): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveProbe, urls, options),
+    clearHealth: (): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveClearHealth)
+  },
+
+  library: {
+    get: (): Promise<LibrarySnapshot> => ipcRenderer.invoke(IPC.libraryGet),
+    toggleFavorite: (input: Omit<FavoriteItem, 'addedAt'>): Promise<{ favorited: boolean }> =>
+      ipcRenderer.invoke(IPC.libraryToggleFavorite, input),
+    removeFavorite: (key: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.libraryRemoveFavorite, key),
+    clearFavorites: (): Promise<void> => ipcRenderer.invoke(IPC.libraryClearFavorites),
+    record: (input: Omit<HistoryItem, 'updatedAt'>): Promise<void> =>
+      ipcRenderer.invoke(IPC.libraryRecord, input),
+    /** key 是归一化片名（HistoryGroup.key），会删掉这部片在所有源上的记录 */
+    removeHistory: (key: string): Promise<void> => ipcRenderer.invoke(IPC.libraryRemoveHistory, key),
+    clearHistory: (): Promise<void> => ipcRenderer.invoke(IPC.libraryClearHistory)
+  },
+
+  player: {
+    detect: (): Promise<PlayerInfo[]> => ipcRenderer.invoke(IPC.playerDetect),
+    open: (
+      url: string,
+      title: string,
+      options?: { streamToken?: string; useProxy?: boolean }
+    ): Promise<{ player: string; args: string[] }> =>
+      ipcRenderer.invoke(IPC.playerOpen, url, title, options)
+  },
+
+  parse: {
+    /** 网页型地址走解析换直链；直链会原样返回（direct=true）；网盘地址走蜘蛛+网盘取链 */
+    resolve: (
+      url: string,
+      options?: { flag?: string; prefer?: string; siteKey?: string }
+    ): Promise<ParseResult> => ipcRenderer.invoke(IPC.parseResolve, url, options ?? {}),
+    /** 将被 Chromium 拦截的第三方 HLS 流切到主进程本地 HTTP/1.1 代理 */
+    proxyHls: (url: string, referer?: string): Promise<string> =>
+      ipcRenderer.invoke(IPC.parseProxyHls, url, referer)
+  },
+
+  netdisk: {
+    list: (): Promise<NetdiskAccountStatus[]> => ipcRenderer.invoke(IPC.netdiskList),
+    check: (provider?: NetdiskProviderId): Promise<NetdiskAccountStatus[]> =>
+      ipcRenderer.invoke(IPC.netdiskCheck, provider),
+    qrStart: (provider: NetdiskProviderId): Promise<QrLoginSession> =>
+      ipcRenderer.invoke(IPC.netdiskQrStart, provider),
+    qrPoll: (sessionId: string): Promise<QrPollResult> =>
+      ipcRenderer.invoke(IPC.netdiskQrPoll, sessionId),
+    qrCancel: (sessionId: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.netdiskQrCancel, sessionId),
+    setCredential: (
+      provider: NetdiskProviderId,
+      credential: string
+    ): Promise<NetdiskAccountStatus> =>
+      ipcRenderer.invoke(IPC.netdiskSetCredential, provider, credential),
+    logout: (provider: NetdiskProviderId): Promise<NetdiskAccountStatus[]> =>
+      ipcRenderer.invoke(IPC.netdiskLogout, provider),
+    cleanCache: (
+      provider?: NetdiskProviderId
+    ): Promise<{ removed: number; errors: string[] }> =>
+      ipcRenderer.invoke(IPC.netdiskCleanCache, provider),
+    copyConfig: (provider: NetdiskProviderId): Promise<{ label: string; length: number }> =>
+      ipcRenderer.invoke(IPC.netdiskCopyConfig, provider),
+    exportConfig: (): Promise<{ canceled: boolean; filePath?: string; count: number }> =>
+      ipcRenderer.invoke(IPC.netdiskExportConfig),
+    importConfig: (): Promise<{
+      canceled: boolean
+      imported: string[]
+      skipped: string[]
+      accounts: NetdiskAccountStatus[]
+    }> => ipcRenderer.invoke(IPC.netdiskImportConfig)
+  },
+
+  spider: {
+    reloadJs: (): Promise<{ loaded: string[] }> => ipcRenderer.invoke(IPC.spiderReloadJs)
+  },
+
+  danmaku: {
+    match: (input: {
+      title: string
+      epName?: string
+      epIndex?: number
+      animeId?: string
+      source?: DanmakuSource
+    }): Promise<DanmakuLoadResult> => ipcRenderer.invoke(IPC.danmakuMatch, input),
+    search: (keyword: string): Promise<DanmakuAnimeOption[]> =>
+      ipcRenderer.invoke(IPC.danmakuSearch, keyword),
+    load: (input: {
+      source: DanmakuSource
+      episodeId: string
+      title?: string
+      episodeTitle?: string
+      animeId?: string
+    }): Promise<DanmakuLoadResult> => ipcRenderer.invoke(IPC.danmakuLoad, input),
+    loadUrl: (url: string): Promise<DanmakuLoadResult> =>
+      ipcRenderer.invoke(IPC.danmakuLoadUrl, url),
+    pickFile: (): Promise<DanmakuLoadResult | null> =>
+      ipcRenderer.invoke(IPC.danmakuPickFile),
+    test: (apiBase?: string): Promise<TestResult> =>
+      ipcRenderer.invoke(IPC.danmakuTest, apiBase)
+  }
+}
+
+export type DesktopApi = typeof api
+
+contextBridge.exposeInMainWorld('api', api)

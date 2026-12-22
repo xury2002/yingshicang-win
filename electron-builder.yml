@@ -1,0 +1,42 @@
+appId: com.yingshicang.win
+productName: 致敬影视仓
+copyright: Copyright © 2026
+
+directories:
+  output: release
+  buildResources: build
+
+# 只打包构建产物，源码与开发依赖不进安装包
+files:
+  - out/**/*
+  - package.json
+
+# JVM 虫包伴生运行时必须放在 resources/companion（app.isPackaged 时按 process.resourcesPath 查找）
+extraResources:
+  - from: resources/companion
+    to: companion
+    filter:
+      - '**/*'
+
+# Windows 目标：NSIS 安装包 + 免安装 zip
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+  artifactName: YingshiCang-${version}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 致敬影视仓
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
+
+# 国内网络下 builder 需要下载 nsis / winCodeSign 等二进制，走镜像
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/

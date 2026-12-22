@@ -1,0 +1,542 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
+import type { ThemeMode } from '@shared/types'
+import { copyFileSync, existsSync, mkdirSync, promises as fsp } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { IPC } from '@shared/ipc'
+import type {
+  AppInfo,
+  AvailableAppUpdate,
+  FavoriteItem,
+  HistoryItem,
+  NetdiskProviderId,
+  SearchOptions,
+  SearchResponse
+} from '@shared/types'
+import { getVodDetail } from './services/detail'
+import {
+  loadDanmakuEpisode,
+  loadDanmakuFromFile,
+  loadDanmakuFromUrl,
+  matchAndLoadDanmaku,
+  searchDanmaku,
+  testDanmakuSource
+} from './services/danmaku'
+import { browseCategory, clearCategoryCache, listCategories } from './services/category'
+import { clearHomeCache, listHomeSections } from './services/home'
+import { clearLiveCache, loadLive } from './services/live'
+import { searchNearbyLive } from './services/liveNearby'
+import { clearHealth, getHealth, probeLines } from './services/liveHealth'
+import { headersFor, resolveRoomUrl } from './services/streamResolve'
+import {
+  clearFavorites,
+  clearHistory,
+  getLibrary,
+  recordHistory,
+  removeFavorite,
+  removeHistoryGroup,
+  toggleFavorite
+} from './services/library'
+import { registerHlsProxy, startLocalProxy, stopLocalProxy } from './services/localProxy'
+import {
+  buildNetdiskExportData,
+  cancelQrLogin,
+  checkNetdiskAccounts,
+  cleanNetdiskCache,
+  cleanupAllOnQuit,
+  getNetdiskCredentialForCopy,
+  importNetdiskData,
+  listNetdiskAccounts,
+  logoutNetdisk,
+  pollQrLogin,
+  setManualCredential,
+  startNetdiskPeriodicCleanup,
+  startQrLogin
+} from './services/netdisk/manager'
+import { reloadJsSpiders } from './services/spiders/jsRunner'
+import { ensureReachableProxy } from './services/proxy'
+import { detectPlayers, openInPlayer } from './services/player'
+import type { OpenPlayerOptions } from './services/player'
+import { resolvePlayUrl } from './services/parse'
+import type { ResolveOptions } from './services/parse'
+import { cancelSearch, searchAll } from './services/search'
+import { DEFAULT_SETTINGS, getSettings, saveSettings } from './services/settings'
+import { getSites, setSiteEnabled, setSitesEnabled, testSite } from './services/sites'
+import { addPreset, listPresets } from './services/presets'
+import {
+  addSource,
+  hydrate,
+  listSources,
+  removeSource,
+  setActiveWarehouse,
+  syncAll,
+  syncSource,
+  updateSource
+} from './services/sources'
+import {
+  ensureCompanion,
+  getCompanionStatus,
+  resetCompanion,
+  stopCompanion,
+  syncCompanionCloudAccounts
+} from './services/companion'
+import { flushStore } from './services/store'
+import { checkForUpdate } from './services/updates'
+
+// ── 数据目录：跟着程序走，不写 C 盘用户目录 ────────────────────────────────
+// 开发时是项目根下的 data/；打包后是 exe 同级的 data/（免安装便携形态）。
+// 必须在 app ready 之前调用，否则 Chromium 已经把缓存写进默认的 userData 了。
+const DATA_DIR = join(app.isPackaged ? dirname(app.getPath('exe')) : app.getAppPath(), 'data')
+
+/** 把老版本留在默认 userData 里的 store 文件搬过来，避免升级后配置丢失 */
+function migrateLegacyData(legacy: string): void {
+  if (legacy === DATA_DIR) return
+  for (const name of ['settings', 'sources', 'sites', 'netdisk']) {
+    const from = join(legacy, `${name}.json`)
+    const to = join(DATA_DIR, `${name}.json`)
+    if (existsSync(to) || !existsSync(from)) continue
+    try {
+      copyFileSync(from, to)
+    } catch {
+      // 搬不动就算了，用默认值重建
+    }
+  }
+}
+
+function redirectUserData(): void {
+  const legacy = app.getPath('userData')
+  try {
+    mkdirSync(DATA_DIR, { recursive: true })
+    app.setPath('userData', DATA_DIR)
+    // 缓存单独放一层，让 data/ 根目录只剩我们自己的几个 json
+    app.setPath('sessionData', join(DATA_DIR, 'session'))
+  } catch (err) {
+    // 建不出来（比如装到了只读位置）就退回默认目录，至少保证程序能启动
+    console.error('[data] 无法切到便携数据目录，继续用默认目录：', err)
+    return
+  }
+  migrateLegacyData(legacy)
+}
+
+redirectUserData()
+
+let mainWindow: BrowserWindow | null = null
+let startupUpdate: Promise<AvailableAppUpdate | null> | null = null
+
+function windowBgColor(): string {
+  return nativeTheme.shouldUseDarkColors ? '#111318' : '#ffffff'
+}
+
+function titleBarOverlayOptions(dark = nativeTheme.shouldUseDarkColors): {
+  color: string
+  symbolColor: string
+  height: number
+} {
+  return {
+    color: '#00000000',
+    symbolColor: dark ? '#f0f2f5' : '#1f2329',
+    height: 55
+  }
+}
+
+function syncWindowTheme(darkOverride?: boolean): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const dark = darkOverride ?? nativeTheme.shouldUseDarkColors
+  mainWindow.setBackgroundColor(dark ? '#111318' : '#ffffff')
+  if (process.platform === 'win32') {
+    mainWindow.setTitleBarOverlay(titleBarOverlayOptions(dark))
+  }
+}
+
+function applyNativeTheme(mode: ThemeMode = 'system'): void {
+  nativeTheme.themeSource = mode
+  syncWindowTheme()
+}
+
+nativeTheme.on('updated', () => {
+  syncWindowTheme()
+})
+
+async function createWindow(): Promise<void> {
+  const settings = await getSettings()
+  const saved = settings.window
+  nativeTheme.themeSource = settings.theme ?? 'system'
+  mainWindow = new BrowserWindow({
+    width: saved.width || DEFAULT_SETTINGS.window.width,
+    height: saved.height || DEFAULT_SETTINGS.window.height,
+    minWidth: 1100,
+    minHeight: 700,
+    show: false,
+    // 任务栏悬停与窗口标题统一显示产品名
+    title: '致敬影视仓',
+    // 根据当前主题设置启动底色，避免瞬间白屏/黑屏闪烁
+    backgroundColor: windowBgColor(),
+    autoHideMenuBar: true,
+    ...(process.platform === 'win32'
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: titleBarOverlayOptions()
+        }
+      : {}),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false,
+      // 必须关掉：渲染进程的页面源是 file://，而海报图与 m3u8 分片大多来自
+      // 第三方 http(s) 站点，hls.js 用 XHR 拉分片时会被同源策略拦下。
+      webSecurity: false
+    }
+  })
+
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+
+  // 窗口尺寸记忆：拖动时防抖 400ms 再落盘，避免频繁写文件
+  let resizeTimer: NodeJS.Timeout | null = null
+  mainWindow.on('resize', () => {
+    if (resizeTimer) clearTimeout(resizeTimer)
+    resizeTimer = setTimeout(() => {
+      if (!mainWindow || mainWindow.isMaximized() || mainWindow.isMinimized()) return
+      const [width, height] = mainWindow.getSize()
+      void saveSettings({ window: { width, height } })
+    }, 400)
+  })
+
+  // 外部链接一律交给系统浏览器，不在应用内开新窗口
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) {
+    void mainWindow.loadURL(devUrl)
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+function registerIpc(): void {
+  ipcMain.handle(IPC.appInfo, (): AppInfo => {
+    return {
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      node: process.versions.node,
+      platform: `${process.platform} ${process.arch}`,
+      userData: app.getPath('userData')
+    }
+  })
+  ipcMain.handle(IPC.appCheckUpdate, async () => {
+    const settings = await getSettings()
+    return checkForUpdate(app.getVersion(), settings.updateRepo)
+  })
+  ipcMain.handle(IPC.appStartupUpdate, () => startupUpdate)
+  ipcMain.on(IPC.appDismissStartupUpdate, () => {
+    startupUpdate = null
+  })
+
+  ipcMain.handle(IPC.openExternal, async (_e, url: string) => {
+    if (!/^https?:\/\//i.test(url)) throw new Error('仅支持打开 http/https 链接')
+    await shell.openExternal(url)
+  })
+  ipcMain.handle(IPC.windowGetAlwaysOnTop, () =>
+    Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop())
+  )
+  ipcMain.handle(IPC.windowSetAlwaysOnTop, (_e, flag: boolean) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false
+    mainWindow.setAlwaysOnTop(Boolean(flag))
+    return mainWindow.isAlwaysOnTop()
+  })
+  ipcMain.on(IPC.windowSyncTheme, (_e, resolved: 'light' | 'dark') => {
+    syncWindowTheme(resolved === 'dark')
+  })
+
+  ipcMain.handle(IPC.settingsGet, () => getSettings())
+  ipcMain.handle(IPC.settingsSet, async (_e, patch) => {
+    if (patch && 'theme' in patch) applyNativeTheme(patch.theme)
+    const next = await saveSettings(patch)
+    if (patch && 'homeSites' in patch) {
+      clearHomeCache()
+      clearCategoryCache()
+    }
+    return next
+  })
+
+  // 配置源一变，直播频道缓存和分类树缓存就作废：否则换完订阅再进「电视直播」
+  // 或「分类浏览」还会看到上一个源的分组 / 分类。
+  // 放在这里而不是 sources.ts 里，是因为 live.ts / category.ts 都依赖 sources.ts，反向 import 会成环。
+  ipcMain.handle(IPC.sourcesList, () => listSources())
+  ipcMain.handle(IPC.sourcesAdd, async (_e, input) => {
+    const result = await addSource(input)
+    clearLiveCache()
+    clearCategoryCache()
+    clearHomeCache()
+    void resetCompanion()
+    return result
+  })
+  ipcMain.handle(IPC.sourcesUpdate, async (_e, id: string, patch) => {
+    const result = await updateSource(id, patch)
+    clearLiveCache()
+    clearCategoryCache()
+    clearHomeCache()
+    void resetCompanion()
+    return result
+  })
+  ipcMain.handle(IPC.sourcesRemove, async (_e, id: string) => {
+    await removeSource(id)
+    clearLiveCache()
+    clearCategoryCache()
+    clearHomeCache()
+    void resetCompanion()
+  })
+  ipcMain.handle(IPC.sourcesSync, async (_e, id: string) => {
+    const result = await syncSource(id)
+    if (!result) return null
+    clearLiveCache()
+    clearCategoryCache()
+    clearHomeCache()
+    void resetCompanion()
+    return result
+  })
+  ipcMain.handle(IPC.sourcesSyncAll, async () => {
+    const result = await syncAll()
+    if (!result.length) return result
+    clearLiveCache()
+    clearCategoryCache()
+    clearHomeCache()
+    void resetCompanion()
+    return result
+  })
+  ipcMain.handle(IPC.sourcesSetWarehouse, async (_e, id: string, url: string) => {
+    const result = await setActiveWarehouse(id, url)
+    clearLiveCache()
+    clearCategoryCache()
+    clearHomeCache()
+    void resetCompanion()
+    return result
+  })
+  ipcMain.handle(IPC.companionStatus, () => getCompanionStatus())
+  ipcMain.handle(IPC.companionRestart, async () => {
+    await stopCompanion()
+    try {
+      await ensureCompanion()
+      await syncCompanionCloudAccounts()
+    } catch (err) {
+      console.warn('[companion] 启动失败', (err as Error).message)
+    }
+    return getCompanionStatus()
+  })
+  ipcMain.handle(IPC.sourcesPickFile, async (): Promise<string | null> => {
+    if (!mainWindow) return null
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: '选择配置文件',
+      filters: [{ name: 'JSON 配置', extensions: ['json'] }],
+      properties: ['openFile']
+    })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  ipcMain.handle(IPC.sourcesPresets, () => listPresets())
+  ipcMain.handle(IPC.sourcesAddPreset, (_e, id: string) => addPreset(id))
+
+  ipcMain.handle(IPC.sitesList, () => getSites())
+  ipcMain.handle(IPC.sitesSetEnabled, (_e, key: string, enabled: boolean) =>
+    setSiteEnabled(key, enabled)
+  )
+  ipcMain.handle(IPC.sitesSetAllEnabled, (_e, keys: string[], enabled: boolean) =>
+    setSitesEnabled(keys, enabled)
+  )
+  ipcMain.handle(IPC.sitesTest, (_e, key: string) => testSite(key))
+
+  ipcMain.handle(
+    IPC.searchRun,
+    async (_e, wd: string, options?: SearchOptions): Promise<SearchResponse> => {
+      return searchAll(wd, options ?? {}, (result, done, total) => {
+        // 边搜边推：界面可以先把已完成的站点铺出来，不必等最慢的那个
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(IPC.searchProgress, { wd, done, total, result })
+        }
+      })
+    }
+  )
+  ipcMain.handle(IPC.searchCancel, () => {
+    cancelSearch()
+  })
+
+  ipcMain.handle(IPC.detailGet, (_e, siteKey: string, vodId: string) =>
+    getVodDetail(siteKey, vodId)
+  )
+
+  ipcMain.handle(IPC.categoryList, () => listCategories())
+  ipcMain.handle(IPC.categoryBrowse, (_e, bucket: string, sub: string, page: number) =>
+    browseCategory(bucket, sub, page)
+  )
+
+  ipcMain.handle(
+    IPC.liveNearby,
+    (
+      _e,
+      provider: 'telecom' | 'unicom' | 'mobile',
+      provinceKey?: string,
+      sources?: string[]
+    ) => searchNearbyLive(provider, provinceKey || 'auto', Array.isArray(sources) ? sources : [])
+  )
+  ipcMain.handle(IPC.liveLoad, (_e, force?: boolean) => loadLive(Boolean(force)))
+  ipcMain.handle(IPC.liveResolve, (_e, url: string) => resolveRoomUrl(url))
+  ipcMain.handle(IPC.liveHealth, () => getHealth())
+  ipcMain.handle(IPC.liveProbe, (_e, urls: string[], options?: { timeout?: number; force?: boolean }) =>
+    probeLines(Array.isArray(urls) ? urls : [], options ?? {})
+  )
+  ipcMain.handle(IPC.liveClearHealth, () => clearHealth())
+
+  ipcMain.handle(IPC.libraryGet, () => getLibrary())
+  ipcMain.handle(IPC.libraryToggleFavorite, (_e, input: Omit<FavoriteItem, 'addedAt'>) =>
+    toggleFavorite(input)
+  )
+  ipcMain.handle(IPC.libraryRemoveFavorite, (_e, key: string) => removeFavorite(key))
+  ipcMain.handle(IPC.libraryClearFavorites, () => clearFavorites())
+  ipcMain.handle(IPC.libraryRecord, (_e, input: Omit<HistoryItem, 'updatedAt'>) =>
+    recordHistory(input)
+  )
+  ipcMain.handle(IPC.libraryRemoveHistory, (_e, key: string) => removeHistoryGroup(key))
+  ipcMain.handle(IPC.libraryClearHistory, () => clearHistory())
+
+  ipcMain.handle(IPC.playerDetect, () => detectPlayers())
+  ipcMain.handle(
+    IPC.playerOpen,
+    (_e, url: string, title: string, options?: OpenPlayerOptions) => openInPlayer(url, title, options)
+  )
+
+  ipcMain.handle(
+    IPC.parseResolve,
+    (_e, url: string, options: ResolveOptions) => resolvePlayUrl(url, options)
+  )
+  ipcMain.handle(IPC.parseProxyHls, (_e, url: string, referer?: string) =>
+    registerHlsProxy(url, referer ? { Referer: referer } : undefined)
+  )
+
+  ipcMain.handle(IPC.homeSections, (_e, force?: boolean) => listHomeSections(force === true))
+
+  ipcMain.handle(IPC.netdiskList, () => listNetdiskAccounts())
+  ipcMain.handle(IPC.netdiskCheck, (_e, provider?: NetdiskProviderId) =>
+    checkNetdiskAccounts(provider)
+  )
+  ipcMain.handle(IPC.netdiskQrStart, (_e, provider: NetdiskProviderId) => startQrLogin(provider))
+  ipcMain.handle(IPC.netdiskQrPoll, async (_e, sessionId: string) => {
+    const res = await pollQrLogin(sessionId)
+    if (res.status === 'confirmed') void syncCompanionCloudAccounts()
+    return res
+  })
+  ipcMain.handle(IPC.netdiskQrCancel, (_e, sessionId: string) => cancelQrLogin(sessionId))
+  ipcMain.handle(IPC.netdiskSetCredential, async (_e, provider: NetdiskProviderId, credential: string) => {
+    const status = await setManualCredential(provider, credential)
+    void syncCompanionCloudAccounts()
+    return status
+  })
+  ipcMain.handle(IPC.netdiskLogout, async (_e, provider: NetdiskProviderId) => {
+    const list = await logoutNetdisk(provider)
+    void syncCompanionCloudAccounts()
+    return list
+  })
+  ipcMain.handle(IPC.netdiskCleanCache, (_e, provider?: NetdiskProviderId) =>
+    cleanNetdiskCache(provider)
+  )
+  ipcMain.handle(IPC.netdiskCopyConfig, async (_e, provider: NetdiskProviderId) => {
+    const { secret, label } = await getNetdiskCredentialForCopy(provider)
+    clipboard.writeText(secret)
+    return { label, length: secret.length }
+  })
+  ipcMain.handle(IPC.netdiskExportConfig, async () => {
+    const { payload, count } = await buildNetdiskExportData()
+    if (!count) throw new Error('当前没有已登录的网盘配置可导出')
+    if (!mainWindow) return { canceled: true, count: 0 }
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: '导出网盘账号配置',
+      defaultPath: 'tvbox-netdisk-accounts.json',
+      filters: [{ name: 'JSON 配置', extensions: ['json'] }]
+    })
+    if (res.canceled || !res.filePath) return { canceled: true, count: 0 }
+    await fsp.writeFile(res.filePath, JSON.stringify(payload, null, 2), 'utf8')
+    return { canceled: false, filePath: res.filePath, count }
+  })
+  ipcMain.handle(IPC.netdiskImportConfig, async () => {
+    if (!mainWindow) return { canceled: true, imported: [], skipped: [], accounts: [] }
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '导入网盘账号配置',
+      filters: [{ name: 'JSON 配置', extensions: ['json'] }],
+      properties: ['openFile']
+    })
+    if (res.canceled || !res.filePaths[0]) {
+      return { canceled: true, imported: [], skipped: [], accounts: [] }
+    }
+    const text = await fsp.readFile(res.filePaths[0], 'utf8')
+    const raw = JSON.parse(text.replace(/^\uFEFF/, ''))
+    const out = await importNetdiskData(raw)
+    return { canceled: false, ...out }
+  })
+  ipcMain.handle(IPC.spiderReloadJs, () => reloadJsSpiders())
+
+  ipcMain.handle(IPC.danmakuMatch, (_e, input) => matchAndLoadDanmaku(input ?? {}))
+  ipcMain.handle(IPC.danmakuSearch, (_e, keyword: string) => searchDanmaku(String(keyword ?? '')))
+  ipcMain.handle(IPC.danmakuLoad, (_e, input) => loadDanmakuEpisode(input))
+  ipcMain.handle(IPC.danmakuLoadUrl, (_e, url: string) => loadDanmakuFromUrl(String(url ?? '')))
+  ipcMain.handle(IPC.danmakuPickFile, async () => {
+    if (!mainWindow) return null
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '选择本地弹幕文件',
+      filters: [{ name: '弹幕文件', extensions: ['xml', 'json'] }],
+      properties: ['openFile']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    return loadDanmakuFromFile(res.filePaths[0])
+  })
+  ipcMain.handle(IPC.danmakuTest, (_e, apiBase?: string) => testDanmakuSource(apiBase))
+}
+
+void app.whenReady().then(async () => {
+  app.setAppUserModelId('com.yingshicang.win')
+
+  await ensureReachableProxy()
+  const startupSettings = await getSettings()
+  startupUpdate = checkForUpdate(app.getVersion(), startupSettings.updateRepo).then((result) =>
+    result.status === 'available' ? result : null
+  )
+  await startLocalProxy()
+  startNetdiskPeriodicCleanup()
+
+  // 房间号频道（huya:// / douyin://）及网盘转码流需要会话层补请求头，
+  // 因为 hls.js 无法设置 Referer/Cookie 等 forbidden headers。
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['*://*/*'] },
+    (details, callback) => {
+      const extra = headersFor(details.url)
+      if (extra) Object.assign(details.requestHeaders, extra)
+      callback({ requestHeaders: details.requestHeaders })
+    }
+  )
+
+  registerIpc()
+  await hydrate()
+  await createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) void createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
+
+let quitCleaning = false
+app.on('before-quit', (e) => {
+  if (!quitCleaning) {
+    quitCleaning = true
+    e.preventDefault()
+    void Promise.race([
+      cleanupAllOnQuit().catch(() => undefined),
+      new Promise<void>((r) => setTimeout(r, 2500))
+    ])
+      .then(() => Promise.all([stopLocalProxy(), stopCompanion(), flushStore()]))
+      .finally(() => app.exit(0))
+  }
+})
