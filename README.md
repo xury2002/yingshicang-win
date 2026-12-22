@@ -1,6 +1,6 @@
 # 致敬影视仓（yingshicang-win）
 
-[![Version](https://img.shields.io/badge/version-v1.0.7-2fa8ff)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.0.8-2fa8ff)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-16A34A)](LICENSE)
 
 Windows 桌面端影视仓风格聚合播放器。基于 TVBox 配置生态，支持单仓 / 多仓订阅、`csp_*` 虫包 jar、原生网盘蜘蛛、4K 网盘原画直连、聚合搜索、弹幕、直播与线路体检。
@@ -57,8 +57,8 @@ Windows 桌面端影视仓风格聚合播放器。基于 TVBox 配置生态，�
 
 | 文件 | 说明 |
 | --- | --- |
-| `YingshiCang-1.0.7-x64.exe` | NSIS 安装版，自动创建桌面与开始菜单快捷方式 |
-| `YingshiCang-1.0.7-x64.zip` | 免安装便携版，解压后运行 `致敬影视仓.exe` |
+| `YingshiCang-1.0.8-x64.exe` | NSIS 安装版，自动创建桌面与开始菜单快捷方式 |
+| `YingshiCang-1.0.8-x64.zip` | 免安装便携版，解压后运行 `致敬影视仓.exe` |
 
 > 应用未购买代码签名证书，首次运行若触发 Windows SmartScreen，请选择「更多信息」→「仍要运行」。请避免安装到 `C:\Program Files` 等只读目录，否则同级 `data/` 无法写入。
 
@@ -67,6 +67,16 @@ Windows 桌面端影视仓风格聚合播放器。基于 TVBox 配置生态，�
 1. 进入 **设置 → 配置源**，添加自己的 TVBox 订阅地址或本地 JSON。
 2. 如需播放网盘 4K 资源，进入 **网盘** 扫码登录夸克 / UC / 阿里 / 百度账号。
 3. 回到首页搜索片名，或在 **直播** 页搜索本地电信 / 联通 / 移动直播。
+
+### 导入上一版内置的 12 个源
+
+旧版「内置影视源」已完整导出为通用配置文件 [`samples/legacy-builtin-sources.json`](samples/legacy-builtin-sources.json)，也会随 Release 以 `legacy-builtin-sources.json` 附件提供。导入方法：
+
+1. 下载该文件到本地。
+2. 进入 **设置 → 配置源 → 选择文件…**，选中该 JSON。
+3. 名称可保持「内置影视源」，点击 **添加** 后等待同步完成。
+
+该文件包含 7 个 4K 网盘源与 5 个免登录直连源，不属于应用内置内容；是否导入完全由你决定。
 
 ---
 
