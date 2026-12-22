@@ -68,16 +68,6 @@ Windows 桌面端影视仓风格聚合播放器。基于 TVBox 配置生态，�
 2. 如需播放网盘 4K 资源，进入 **网盘** 扫码登录夸克 / UC / 阿里 / 百度账号。
 3. 回到首页搜索片名，或在 **直播** 页搜索本地电信 / 联通 / 移动直播。
 
-### 导入上一版内置的 12 个源
-
-旧版「内置影视源」已完整导出为通用配置文件 [`samples/legacy-builtin-sources.json`](samples/legacy-builtin-sources.json)，也会随 Release 以 `legacy-builtin-sources.json` 附件提供。导入方法：
-
-1. 下载该文件到本地。
-2. 进入 **设置 → 配置源 → 选择文件…**，选中该 JSON。
-3. 名称可保持「内置影视源」，点击 **添加** 后等待同步完成。
-
-该文件包含 7 个 4K 网盘源与 5 个免登录直连源，不属于应用内置内容；是否导入完全由你决定。
-
 ---
 
 ## 源码构建
@@ -119,10 +109,10 @@ npm run build:win
       "searchable": 1
     },
     {
-      "key": "wogg_4k",
-      "name": "玩偶 4K",
+      "key": "netdisk_example",
+      "name": "示例网盘站",
       "type": "netdisk_spider",
-      "api": "csp_Wogg",
+      "api": "csp_Example",
       "searchable": 1
     }
   ],
