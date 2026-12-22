@@ -126,7 +126,7 @@ npm run build:win
 | --- | --- |
 | `cms` / `api` / `3` / `4` | 苹果 CMS 采集接口 |
 | `html` / `1` | CSS 选择器网页规则 |
-| `netdisk_spider` | 原生网盘蜘蛛模板（`wogg` / `fishcloud`） |
+| `netdisk_spider` | 原生网盘蜘蛛模板（由配置源提供的模板名） |
 | `csp_jar` | 由未识别 `csp_*` 自动映射，经 JVM companion 调用 |
 | `js_spider` | `data/spiders/*.js` 外置 JS 规则 |
 | `t4` | 远程 T4 HTTP 蜘蛛协议 |
