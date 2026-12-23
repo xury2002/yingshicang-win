@@ -1,24 +1,64 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { AppSettings, Vod } from '@shared/types'
+import { Link } from 'react-router-dom'
 import { EmptyState } from '@/components/EmptyState'
-import { Poster } from '@/components/Poster'
 import { VodCard } from '@/components/VodCard'
 import { Icon } from '@/components/icons'
 import { mergeResults, useApp } from '@/store/useApp'
-import { relativeTime, watchPercent } from '@/utils/format'
 import { normalizeName } from '@/utils/normalize'
 
 /** 跨详情页往返保留首页滚动位置 */
 let savedHomeScroll = 0
+
+function vodYear(vod: Vod): string {
+  return vod.vod_year || /(?:19|20)\d{2}/.exec(vod.vod_remarks)?.[0] || ''
+}
+
+function vodArea(vod: Vod, category: string): string {
+  if (vod.vod_area) return vod.vod_area
+  let value = vod.vod_remarks
+  const year = vodYear(vod)
+  if (year) value = value.replace(year, '')
+  if (category) value = value.replace(category, '')
+  return value.replace(/^(?:电影|剧集|电视剧|动漫|综艺)/, '')
+}
 
 interface HomeProps {
   autoOpenPicker?: boolean
   onPickerAutoOpened?: () => void
 }
 
+interface HomeSourcePointerDrag {
+  key: string
+  pointerId: number
+  startX: number
+  startY: number
+  dragging: boolean
+}
+
+interface HomeSourceDragVisual {
+  key: string
+  offset: number
+  action: 'pin' | 'disable'
+  armed: boolean
+}
+
+const POSTER_SIZE_OPTIONS = [
+  { value: 'small', label: '小' },
+  { value: 'medium', label: '中' },
+  { value: 'large', label: '大' }
+] as const
+
+const HOME_DISPLAY_OPTIONS = [
+  { value: 'poster', label: '海报墙' },
+  { value: 'list', label: '列表' }
+] as const
+
+type HomeLayoutPatch = Partial<Pick<AppSettings, 'homePosterSize' | 'homeDisplayMode'>>
+
 export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps = {}): JSX.Element {
   const sites = useApp((s) => s.sites)
-  const history = useApp((s) => s.history)
   const home = useApp((s) => s.home)
   const homeLoading = useApp((s) => s.homeLoading)
   const homeLoaded = useApp((s) => s.homeLoaded)
@@ -32,11 +72,36 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
   const clearBrowse = useApp((s) => s.clearBrowse)
   const settings = useApp((s) => s.settings)
   const updateSettings = useApp((s) => s.updateSettings)
+  const setSiteEnabled = useApp((s) => s.setSiteEnabled)
+  const notify = useApp((s) => s.notify)
 
   const selectedKey = settings?.homeSites?.[0] ?? ''
+  const homePosterSize = settings?.homePosterSize ?? 'medium'
+  const homeDisplayMode = settings?.homeDisplayMode ?? 'poster'
 
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [layoutControlsOpen, setLayoutControlsOpen] = useState(false)
   const [switching, setSwitching] = useState(false)
+  const [exportingSources, setExportingSources] = useState(false)
+  const [sourceDragVisual, setSourceDragVisual] = useState<HomeSourceDragVisual | null>(null)
+  const [disablingSourceKey, setDisablingSourceKey] = useState('')
+  const [pinningSourceKey, setPinningSourceKey] = useState('')
+  const sourceDragRef = useRef<HomeSourcePointerDrag | null>(null)
+  const suppressSourceClickRef = useRef(false)
+  const sourceDisableTimerRef = useRef<number | null>(null)
+  const sourcePinTimerRef = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (sourceDisableTimerRef.current !== null) window.clearTimeout(sourceDisableTimerRef.current)
+      if (sourcePinTimerRef.current !== null) window.clearTimeout(sourcePinTimerRef.current)
+    },
+    []
+  )
+
+  // 选中分类后再次点击同一分类按钮，切换筛选条件的显示状态
+  const [filterPanelBucket, setFilterPanelBucket] = useState('')
+  const [selectedFilters, setSelectedFilters] = useState<Record<string, string>>({})
 
   const homeSupportedSites = useMemo(
     () =>
@@ -53,6 +118,13 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
       ),
     [sites]
   )
+
+  const orderedHomeSupportedSites = useMemo(() => {
+    const rank = new Map((settings?.homeSiteOrder ?? []).map((key, index) => [key, index]))
+    return [...homeSupportedSites].sort(
+      (a, b) => (rank.get(a.key) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.key) ?? Number.MAX_SAFE_INTEGER)
+    )
+  }, [homeSupportedSites, settings?.homeSiteOrder])
 
   const selectedSite = useMemo(
     () => homeSupportedSites.find((s) => s.key === selectedKey) ?? null,
@@ -106,6 +178,7 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
   }, [])
 
   const isCategory = Boolean(selectedSite && browse.bucket)
+  const filterPanelOpen = Boolean(browse.bucket) && filterPanelBucket === browse.bucket
 
   // 分类浏览翻页保序（避免下一页同片名合并后把老卡片顶乱）
   const orderRef = useRef<{ key: string; map: Map<string, number>; seq: number }>({
@@ -146,7 +219,7 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
   const [atBottom, setAtBottom] = useState(false)
   const sentinelVisible = isCategory && !browse.running
   const canLoadMore =
-    sentinelVisible && !browse.error && browse.page < browse.pageCount && !browse.running
+    sentinelVisible && !filterPanelBucket && !browse.error && browse.page < browse.pageCount && !browse.running
 
   useEffect(() => {
     const el = sentinelRef.current
@@ -170,6 +243,8 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
   )
 
   function pickRecommend(): void {
+    setFilterPanelBucket('')
+    setSelectedFilters({})
     clearBrowse()
     savedHomeScroll = 0
     document.querySelector('.app-content')?.scrollTo({ top: 0 })
@@ -177,18 +252,35 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
 
   function pickCategory(name: string): void {
     setPickerOpen(false)
+    setFilterPanelBucket('')
+    setSelectedFilters({})
     savedHomeScroll = 0
     document.querySelector('.app-content')?.scrollTo({ top: 0 })
-    const bucket = categories.find((c) => c.name === name)
-    void browseCategory(name, bucket && bucket.subs.length > 1 ? bucket.subs[0].name : '')
+    void browseCategory(name, '')
+  }
+
+  function toggleCategoryFilter(name: string): void {
+    if (browse.bucket !== name) {
+      pickCategory(name)
+      return
+    }
+    setFilterPanelBucket((current) => (current === name ? '' : name))
   }
 
   /** 点选即切首页数据源（参考安卓 TVBox：同步刷新推荐内容位与顶部大类标签） */
+  function saveHomeLayout(patch: HomeLayoutPatch): void {
+    void updateSettings(patch).catch((err: unknown) => {
+      notify(`布局设置保存失败：${(err as Error).message}`, 'danger')
+    })
+  }
+
   async function selectHomeSite(key: string): Promise<void> {
     if (switching) return
     setPickerOpen(false)
     if (key === selectedKey) return
     setSwitching(true)
+    setFilterPanelBucket('')
+    setSelectedFilters({})
     clearBrowse()
     savedHomeScroll = 0
     document.querySelector('.app-content')?.scrollTo({ top: 0 })
@@ -200,10 +292,233 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
     }
   }
 
-  const activeBucket = categories.find((c) => c.name === browse.bucket)
+  async function disableHomeSource(key: string): Promise<void> {
+    const sourceName = sites.find((site) => site.key === key)?.name ?? '该影视源'
+    try {
+      await setSiteEnabled(key, false)
+      if (key === selectedKey) {
+        await updateSettings({ homeSites: [] })
+        clearBrowse()
+        setFilterPanelBucket('')
+        setSelectedFilters({})
+        savedHomeScroll = 0
+      }
+      notify(`${sourceName} 已停用`, 'success')
+    } catch (err) {
+      notify(`停用失败：${(err as Error).message}`, 'danger')
+    } finally {
+      setDisablingSourceKey('')
+      sourceDisableTimerRef.current = null
+    }
+  }
+
+  async function pinHomeSource(key: string): Promise<void> {
+    const sourceName = sites.find((site) => site.key === key)?.name ?? '该来源'
+    const nextOrder = [key, ...orderedHomeSupportedSites.map((site) => site.key).filter((siteKey) => siteKey !== key)]
+    setPinningSourceKey(key)
+    if (sourcePinTimerRef.current !== null) window.clearTimeout(sourcePinTimerRef.current)
+    sourcePinTimerRef.current = window.setTimeout(() => {
+      setPinningSourceKey('')
+      sourcePinTimerRef.current = null
+    }, 420)
+    try {
+      await updateSettings({ homeSiteOrder: nextOrder })
+      notify(`${sourceName} 已置顶`, 'success')
+    } catch (err) {
+      if (sourcePinTimerRef.current !== null) window.clearTimeout(sourcePinTimerRef.current)
+      sourcePinTimerRef.current = null
+      setPinningSourceKey('')
+      notify(`置顶失败：${(err as Error).message}`, 'danger')
+    }
+  }
+
+  async function exportHomeSources(): Promise<void> {
+    setExportingSources(true)
+    try {
+      const exportConfig = window.api.sites?.exportConfig
+      if (typeof exportConfig === 'function') {
+        const result = await exportConfig()
+        if (!result.canceled) {
+          notify(`已导出 ${result.count} 个视频源（顺序已保留）到 ${result.filePath}`, 'success')
+        }
+        return
+      }
+
+      // 兼容正在运行的旧版 preload：若新 IPC API 尚未加载，用浏览器下载保存同一份顺序配置。
+      const payload = {
+        format: 'tvbox-desktop/1',
+        name: '影音盒子来源配置',
+        notice: '已按首页来源列表顺序导出。',
+        sites: orderedHomeSupportedSites.map((site, order) => ({
+          key: site.key,
+          name: site.name,
+          type: site.type,
+          api: site.api,
+          ext: site.ext,
+          jar: site.spiderJar ?? site.jar,
+          searchable: site.searchable ? 1 : 0,
+          quickSearch: site.quickSearch ? 1 : 0,
+          filterable: site.filterable ? 1 : 0,
+          playerType: site.playerType,
+          categories: site.categories,
+          style: site.style,
+          header: site.header,
+          timeout: site.timeout,
+          rules: site.rules,
+          enabled: site.enabled,
+          order
+        }))
+      }
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = '影音盒子-整理后的视频源.json'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      notify(`已导出 ${payload.sites.length} 个视频源（顺序已保留），文件已下载到浏览器默认下载位置`, 'success')
+    } catch (err) {
+      notify(`导出失败：${(err as Error).message}`, 'danger')
+    } finally {
+      setExportingSources(false)
+    }
+  }
+
+  function onHomeSourcePointerDown(event: ReactPointerEvent<HTMLButtonElement>, key: string): void {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || switching || disablingSourceKey) return
+    sourceDragRef.current = {
+      key,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      dragging: false
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function onHomeSourcePointerMove(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const drag = sourceDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const deltaX = event.clientX - drag.startX
+    const deltaY = event.clientY - drag.startY
+    const verticalGesture = Math.abs(deltaY) >= 8 && Math.abs(deltaY) > Math.abs(deltaX) * 1.15
+    const dragging = drag.dragging || verticalGesture
+    if (!dragging) return
+    event.preventDefault()
+    sourceDragRef.current = { ...drag, dragging: true }
+    setSourceDragVisual({
+      key: drag.key,
+      offset: Math.max(-64, Math.min(deltaY, 64)),
+      action: deltaY < 0 ? 'pin' : 'disable',
+      armed: Math.abs(deltaY) >= 54
+    })
+  }
+
+  function onHomeSourcePointerUp(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const drag = sourceDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const deltaX = event.clientX - drag.startX
+    const deltaY = event.clientY - drag.startY
+    const verticalGesture = Math.abs(deltaY) >= 8 && Math.abs(deltaY) > Math.abs(deltaX) * 1.15
+    const didDrag = drag.dragging || verticalGesture
+    sourceDragRef.current = null
+    setSourceDragVisual(null)
+    if (!didDrag) return
+
+    event.preventDefault()
+    suppressSourceClickRef.current = true
+    window.setTimeout(() => {
+      suppressSourceClickRef.current = false
+    }, 0)
+
+    if (deltaY <= -54) {
+      void pinHomeSource(drag.key)
+      return
+    }
+    if (deltaY < 54) return
+    setDisablingSourceKey(drag.key)
+    if (sourceDisableTimerRef.current !== null) window.clearTimeout(sourceDisableTimerRef.current)
+    sourceDisableTimerRef.current = window.setTimeout(() => {
+      void disableHomeSource(drag.key)
+    }, 180)
+  }
+
+  function onHomeSourcePointerCancel(event: ReactPointerEvent<HTMLButtonElement>): void {
+    if (sourceDragRef.current?.pointerId !== event.pointerId) return
+    sourceDragRef.current = null
+    setSourceDragVisual(null)
+  }
+
+  function onHomeSourceClick(event: ReactMouseEvent<HTMLButtonElement>, key: string): void {
+    if (suppressSourceClickRef.current) {
+      suppressSourceClickRef.current = false
+      event.preventDefault()
+      return
+    }
+    void selectHomeSite(key)
+  }
+
+  const filterOptions = useMemo(() => {
+    const unique = (values: string[]): string[] => [...new Set(values.map((v) => v.trim()).filter((v) => v && v !== '全部'))]
+    const split = (value: string): string[] => value.split(/[\/、,，|·]/).map((x) => x.trim()).filter(Boolean)
+    const years = unique(merged.map(vodYear)).sort((a, b) => b.localeCompare(a, 'zh-CN'))
+    const categoryGenres = categories.find((c) => c.name === browse.bucket)?.subs
+      .map((s) => s.name)
+      .filter((name) => name !== browse.bucket) ?? []
+    const discoveredGenres = merged.flatMap((v) => split(v.type_name))
+    const genres = unique([...categoryGenres, ...discoveredGenres])
+    const areas = unique(merged.flatMap((v) => split(vodArea(v, browse.bucket))))
+    return [
+      { key: 'genre', label: '类型', options: genres },
+      { key: 'area', label: '地区', options: areas },
+      { key: 'year', label: '年份', options: years }
+    ]
+  }, [merged, categories, browse.bucket])
+
+  const sortOptions = [
+    { key: 'time', label: '时间' },
+    { key: 'popularity', label: '人气' },
+    { key: 'score', label: '评分' }
+  ]
+
+  const filteredMerged = useMemo(() => {
+    const filtered = merged.filter((vod) => {
+      if (selectedFilters.year && vodYear(vod) !== selectedFilters.year) return false
+      if (selectedFilters.genre && !vod.type_name.toLowerCase().includes(selectedFilters.genre.toLowerCase())) return false
+      if (selectedFilters.area && !vodArea(vod, browse.bucket).toLowerCase().includes(selectedFilters.area.toLowerCase())) return false
+      return true
+    })
+    const metric = (value: string | undefined): number => {
+      const raw = value?.trim() ?? ''
+      const parsed = Number.parseFloat(raw.replace(/[^\d.-]/g, ''))
+      if (!Number.isFinite(parsed)) return 0
+      if (raw.includes('亿')) return parsed * 100_000_000
+      if (raw.includes('万')) return parsed * 10_000
+      return parsed
+    }
+    if (!isCategory || !selectedFilters.sort) return filtered
+    const sortKey = selectedFilters.sort
+    return filtered
+      .map((vod, index) => ({ vod, index }))
+      .sort((a, b) => {
+        const difference = sortKey === 'time'
+          ? metric(vodYear(b.vod)) - metric(vodYear(a.vod))
+          : sortKey === 'score'
+            ? metric(b.vod.vod_score) - metric(a.vod.vod_score)
+            : metric(b.vod.vod_hits) - metric(a.vod.vod_hits)
+        return difference || a.index - b.index
+      })
+      .map(({ vod }) => vod)
+  }, [isCategory, merged, selectedFilters, browse.bucket])
+
+  const chooseFilter = (key: string, value: string): void => {
+    setSelectedFilters((current) => ({ ...current, [key]: current[key] === value ? '' : value }))
+  }
 
   return (
-    <div className="page ysc-home">
+    <div className="page ysc-home" data-poster-size={homePosterSize} data-display-mode={homeDisplayMode}>
       <div className="home-top-bar">
         <div className="chips home-cat-tabs">
           {selectedSite ? (
@@ -215,16 +530,23 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
               >
                 推荐
               </button>
-              {categories.map((c) => (
-                <button
-                  key={c.name}
-                  type="button"
-                  className={`chip ${browse.bucket === c.name ? 'active' : ''}`}
-                  onClick={() => pickCategory(c.name)}
-                >
-                  {c.name}
-                </button>
-              ))}
+              {categories.map((c) => {
+                const expanded = filterPanelBucket === c.name
+                const active = browse.bucket === c.name
+                return (
+                  <button
+                    key={c.name}
+                    type="button"
+                    className={`chip ${active ? 'active' : ''}`}
+                    onClick={() => toggleCategoryFilter(c.name)}
+                    aria-expanded={expanded}
+                    aria-label={active ? `${c.name}${expanded ? '，收起筛选' : '，展开筛选'}` : c.name}
+                  >
+                    {c.name}
+                    {active ? <Icon name="filter" size={13} /> : null}
+                  </button>
+                )
+              })}
               {categoriesLoading && !categories.length ? (
                 <span className="text-3 fs-12 hstack" style={{ gap: 6, marginLeft: 4 }}>
                   <span className="spin" /> 读取分类…
@@ -246,6 +568,19 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
             {switching ? <span className="spin" /> : <Icon name="layers" size={13} />}
             {selectedSite ? selectedSite.name : '选择首页来源'}
           </button>
+
+          {selectedSite ? (
+            <button
+              type="button"
+              className={`btn btn-sm ${layoutControlsOpen ? 'btn-primary' : ''}`}
+              aria-expanded={layoutControlsOpen}
+              aria-controls="home-layout-controls"
+              onClick={() => setLayoutControlsOpen((open) => !open)}
+              title="调整首页海报尺寸与展示方式"
+            >
+              <Icon name="grid" size={13} /> 布局
+            </button>
+          ) : null}
 
           {selectedSite && !isCategory ? (
             <button
@@ -271,6 +606,50 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
         </div>
       </div>
 
+      {layoutControlsOpen && selectedSite ? (
+        <div id="home-layout-controls" className="panel home-layout-controls">
+          <div className="home-layout-controls-head">
+            <div>
+              <div className="home-layout-controls-title">首页显示布局</div>
+              <div className="home-layout-controls-desc">调整后会自动保存，并应用到推荐与分类内容。</div>
+            </div>
+          </div>
+          <div className="home-layout-control-row">
+            <span className="home-layout-control-label">海报尺寸</span>
+            <div className="chips home-layout-control-options" role="group" aria-label="海报尺寸">
+              {POSTER_SIZE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`chip chip-sm${homePosterSize === option.value ? ' active' : ''}`}
+                  aria-pressed={homePosterSize === option.value}
+                  onClick={() => saveHomeLayout({ homePosterSize: option.value })}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="home-layout-control-row">
+            <span className="home-layout-control-label">展示方式</span>
+            <div className="chips home-layout-control-options" role="group" aria-label="展示方式">
+              {HOME_DISPLAY_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`chip chip-sm${homeDisplayMode === option.value ? ' active' : ''}`}
+                  aria-pressed={homeDisplayMode === option.value}
+                  onClick={() => saveHomeLayout({ homeDisplayMode: option.value })}
+                >
+                  {option.value === 'poster' ? <Icon name="grid" size={12} /> : <Icon name="layers" size={12} />}
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {pickerOpen ? (
         <div className="panel home-source-picker">
           <div className="home-source-picker-head">
@@ -279,30 +658,54 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
                 选择首页来源
               </div>
               <div className="fs-12 text-3">
-                点选任意影视源即可切换，推荐内容与顶部分类均来自所选站点。
+                点选来源即可切换；按住向上拖动并松开可置顶，向下拖动并松开可停用。
               </div>
             </div>
-            {selectedSite ? (
+            <div className="home-source-picker-actions">
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={switching}
-                onClick={() => void selectHomeSite('')}
+                disabled={switching || exportingSources || !homeSupportedSites.length}
+                onClick={() => void exportHomeSources()}
+                title="导出当前已启用来源，并保留列表顺序"
               >
-                取消选择
+                {exportingSources ? <span className="spin" /> : <Icon name="download" size={13} />}
+                导出源
               </button>
-            ) : null}
+              {selectedSite ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={switching || exportingSources}
+                  onClick={() => void selectHomeSite('')}
+                >
+                  取消选择
+                </button>
+              ) : null}
+            </div>
           </div>
-          <div className="chips" style={{ marginTop: 10 }}>
-            {homeSupportedSites.map((s) => {
+          <div className="chips home-source-chips" style={{ marginTop: 10 }}>
+            {orderedHomeSupportedSites.map((s) => {
               const active = s.key === selectedKey
+              const isDragging = sourceDragVisual?.key === s.key
+              const isDropArmed = isDragging && sourceDragVisual.armed && sourceDragVisual.action === 'disable'
+              const isPinArmed = isDragging && sourceDragVisual.armed && sourceDragVisual.action === 'pin'
+              const isDisabling = disablingSourceKey === s.key
+              const isPinning = pinningSourceKey === s.key
               return (
                 <button
                   key={s.key}
                   type="button"
-                  className={`chip ${active ? 'active' : ''}`}
-                  disabled={switching}
-                  onClick={() => void selectHomeSite(s.key)}
+                  className={`chip home-source-chip${active ? ' active' : ''}${isDragging ? ' is-dragging' : ''}${isDropArmed ? ' is-drop-armed' : ''}${isPinArmed ? ' is-pin-armed' : ''}${isDisabling ? ' is-disabling' : ''}${isPinning ? ' is-pinning' : ''}`}
+                  disabled={switching || isDisabling}
+                  title="按住向上拖动可置顶，向下拖动可停用此来源"
+                  aria-label={`${s.name}，向上拖动可置顶，向下拖动可停用`}
+                  style={isDragging ? { transform: `translate3d(0, ${sourceDragVisual.offset}px, 0) scale(${sourceDragVisual.armed ? 0.96 : 1})` } : undefined}
+                  onPointerDown={(event) => onHomeSourcePointerDown(event, s.key)}
+                  onPointerMove={onHomeSourcePointerMove}
+                  onPointerUp={onHomeSourcePointerUp}
+                  onPointerCancel={onHomeSourcePointerCancel}
+                  onClick={(event) => onHomeSourceClick(event, s.key)}
                 >
                   {active ? <Icon name="check" size={12} /> : null}
                   {s.name}
@@ -313,53 +716,88 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
               <span className="fs-12 text-3">暂无可用影视源，请先到「影视源」页启用。</span>
             ) : null}
           </div>
+          <div
+            className={`home-source-disable-hint${sourceDragVisual ? ' is-visible' : ''}${sourceDragVisual?.armed && sourceDragVisual.action === 'disable' ? ' is-armed' : ''}${sourceDragVisual?.armed && sourceDragVisual.action === 'pin' ? ' is-pin-armed' : ''}`}
+            aria-live="polite"
+            aria-hidden={!sourceDragVisual}
+          >
+            <Icon
+              name={sourceDragVisual?.action === 'pin' ? (sourceDragVisual.armed ? 'pin' : 'arrow-up') : sourceDragVisual?.armed ? 'trash' : 'arrow-down'}
+              size={14}
+            />
+            <span>
+              {sourceDragVisual?.action === 'pin'
+                ? sourceDragVisual.armed ? '松开即可将此来源置顶' : '继续向上拖动，松开即可置顶'
+                : sourceDragVisual?.armed ? '松开即可停用此来源' : '继续向下拖动，松开即可停用'}
+            </span>
+          </div>
         </div>
       ) : null}
 
-      {!isCategory ? (
-        <>
-          {history.length ? (
-            <div className="section">
-              <div className="section-head">
-                <div className="section-title">继续观看</div>
-                <div className="section-more">
-                  <NavLink to="/library">全部记录 →</NavLink>
+      {/* 分类筛选紧贴分类按钮，并在第一排影片海报之前展开。 */}
+      <div
+        className={`home-filter-reveal${filterPanelOpen ? ' is-open' : ''}`}
+        aria-hidden={!filterPanelOpen}
+        inert={!filterPanelOpen}
+      >
+        <div className="home-filter-reveal-inner">
+          <section className="home-filter-panel" aria-label={`${browse.bucket}筛选条件`}>
+            {Object.values(selectedFilters).some(Boolean) ? (
+              <div className="home-filter-panel-status">
+                <span className="text-3 fs-12">匹配 {filteredMerged.length} 条</span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedFilters({})}>
+                  清除筛选
+                </button>
+              </div>
+            ) : null}
+            <div className="home-filter-rows">
+              {filterOptions.map((filter) => (
+                <div className="home-filter-row" key={filter.key} data-filter={filter.key}>
+                  <div className="home-filter-label">{filter.label}</div>
+                  <div className="home-filter-options">
+                    <button
+                      type="button"
+                      className={`chip chip-sm${selectedFilters[filter.key] ? '' : ' active'}`}
+                      onClick={() => setSelectedFilters((current) => ({ ...current, [filter.key]: '' }))}
+                    >
+                      全部
+                    </button>
+                    {filter.options.length ? filter.options.map((option) => (
+                      <button
+                        type="button"
+                        key={option}
+                        className={`chip chip-sm${selectedFilters[filter.key] === option ? ' active' : ''}`}
+                        onClick={() => chooseFilter(filter.key, option)}
+                      >
+                        {option}
+                      </button>
+                    )) : <span className="text-3 fs-12">当前源未提供此项</span>}
+                  </div>
+                </div>
+              ))}
+              <div className="home-filter-row" data-filter="sort">
+                <div className="home-filter-label">排序</div>
+                <div className="home-filter-options">
+                  {sortOptions.map((option) => (
+                    <button
+                      type="button"
+                      key={option.key}
+                      className={`chip chip-sm${selectedFilters.sort === option.key ? ' active' : ''}`}
+                      onClick={() => chooseFilter('sort', option.key)}
+                      title={option.key === 'popularity' ? '按来源提供的人气数据排序；若无数据则保持来源顺序' : undefined}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <div className="continue-row">
-                {history.slice(0, 6).map((group) => {
-                  const item = group.items[0]
-                  const pct = watchPercent(item)
-                  const to = `/play/${encodeURIComponent(item.siteKey)}/${encodeURIComponent(item.vodId)}/${item.lineIndex}/${item.epIndex}`
-                  return (
-                    <Link className="continue-card" key={group.key} to={to}>
-                      <div className="continue-poster">
-                        <Poster src={item.pic ?? group.pic} name={group.name} />
-                        <span className="continue-play">
-                          <Icon name="play" size={16} />
-                        </span>
-                      </div>
-                      <div className="continue-body">
-                        <div className="continue-title truncate" title={group.name}>
-                          {group.name}
-                        </div>
-                        <div className="continue-sub truncate">
-                          {item.epName || `第 ${item.epIndex + 1} 集`} · {relativeTime(item.updatedAt)}
-                          {group.items.length > 1 ? ` · ${group.items.length} 个源` : ''}
-                        </div>
-                        {pct !== null ? (
-                          <div className="continue-bar" title={`已看 ${pct}%`}>
-                            <span style={{ width: `${pct}%` }} />
-                          </div>
-                        ) : null}
-                      </div>
-                    </Link>
-                  )
-                })}
-              </div>
             </div>
-          ) : null}
+          </section>
+        </div>
+      </div>
 
+      {!isCategory ? (
+        <>
           {!selectedSite ? (
             <EmptyState
               icon={<Icon name="layers" size={26} />}
@@ -401,7 +839,7 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
                       {section.items.length ? (
                         <div className="poster-grid">
                           {section.items.map((vod) => (
-                            <VodCard key={`${vod.siteKey}-${vod.vod_id}`} vod={vod} />
+                            <VodCard key={`${vod.siteKey}-${vod.vod_id}`} vod={vod} layout={homeDisplayMode} />
                           ))}
                         </div>
                       ) : null}
@@ -432,48 +870,27 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
         </>
       ) : (
         <>
-          {activeBucket && activeBucket.subs.length >= 2 ? (
-            <div className="chips sub-bar">
-              <button
-                type="button"
-                className={`chip ${browse.sub ? '' : 'active'}`}
-                onClick={() => void browseCategory(activeBucket.name, '')}
-              >
-                全部
-              </button>
-              {activeBucket.subs.map((s) => (
-                <button
-                  key={s.name}
-                  type="button"
-                  className={`chip ${browse.sub === s.name ? 'active' : ''}`}
-                  onClick={() =>
-                    void browseCategory(activeBucket.name, browse.sub === s.name ? '' : s.name)
-                  }
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-          ) : null}
-
           {browse.running || browse.results.length ? (
-            merged.length ? (
+            filteredMerged.length ? (
               <div className="poster-grid">
-                {merged.map((vod) => (
-                  <VodCard key={`${vod.siteKey}-${vod.vod_id}`} vod={vod} />
+                {filteredMerged.map((vod) => (
+                  <VodCard key={`${vod.siteKey}-${vod.vod_id}`} vod={vod} layout={homeDisplayMode} />
                 ))}
               </div>
             ) : (
               <EmptyState
-                title={browse.running ? '正在加载…' : '这里还没有内容'}
+                title={browse.running ? '正在加载…' : '没有匹配的影片'}
                 desc={
                   browse.running
                     ? '正在拉取分类内容…'
-                    : '换个分类试试，或切换其他首页来源。'
+                    : Object.values(selectedFilters).some(Boolean)
+                      ? '当前已加载内容没有匹配项，可清除筛选或继续向下加载。'
+                      : '换个分类试试，或切换其他首页来源。'
                 }
               />
             )
           ) : null}
+
 
           {!browse.running ? (
             <div className="load-more" ref={sentinelRef}>
@@ -491,9 +908,18 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
                   正在加载第 {browse.page + 1} / {browse.pageCount} 页…
                 </span>
               ) : browse.page < browse.pageCount ? (
-                <span className="text-3 fs-13">
-                  向下滚动自动加载 · 第 {browse.page} / {browse.pageCount} 页
-                </span>
+                filterPanelBucket ? (
+                  <div className="hstack" style={{ gap: 8 }}>
+                    <span className="text-3 fs-13">筛选面板展开中，自动加载已暂停 · 第 {browse.page} / {browse.pageCount} 页</span>
+                    <button type="button" className="btn btn-sm" onClick={() => void browseMore()}>
+                      继续加载
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-3 fs-13">
+                    向下滚动自动加载 · 第 {browse.page} / {browse.pageCount} 页
+                  </span>
+                )
               ) : (
                 <span className="text-3 fs-13">已经到底了 · 共 {browse.page} 页</span>
               )}

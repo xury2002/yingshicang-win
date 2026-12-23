@@ -1,8 +1,6 @@
-import type { LiveChannelEntry, LiveHealth, LiveNearbyChannel, LiveNearbyProvider } from '@shared/types'
-import { PROVINCE_PINYIN } from '@shared/liveProvinces'
+import type { LiveChannelEntry, LiveHealth, LiveSubscription } from '@shared/types'
 import { isHttpUrl, isRoomUrl, roomPlatform } from '@shared/liveUrl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { NavLink } from 'react-router-dom'
 import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/icons'
 import { useApp } from '@/store/useApp'
@@ -17,12 +15,6 @@ const savedLiveUi = {
 }
 
 type HealthMap = Record<string, LiveHealth>
-
-const PROVIDER_LABEL: Record<LiveNearbyProvider, string> = {
-  telecom: '电信',
-  unicom: '联通',
-  mobile: '移动'
-}
 
 /** 连接测试 / 播放起播超时（秒）：10 秒连不上就自动切下一条最快线路 */
 const CONNECT_TIMEOUT = 10
@@ -95,7 +87,6 @@ export function Live(): JSX.Element {
   const liveLoading = useApp((s) => s.liveLoading)
   const loadLive = useApp((s) => s.loadLive)
   const settings = useApp((s) => s.settings)
-  const sources = useApp((s) => s.sources)
   const notify = useApp((s) => s.notify)
 
   const [group, setGroup] = useState<string>(() => savedLiveUi.group)
@@ -112,28 +103,15 @@ export function Live(): JSX.Element {
   const [probing, setProbing] = useState(false)
   const [picking, setPicking] = useState(false)
 
-  // 周边运营商直播：自动按 IP 定位省份，从内置分省清单拉取电信 / 联通 / 移动直播
-  const [nearbyProvider, setNearbyProvider] = useState<LiveNearbyProvider>('telecom')
-  const [nearbyProvinceKey, setNearbyProvinceKey] = useState('auto')
-  const [nearbyLocation, setNearbyLocation] = useState('')
-  const [nearbyProvince, setNearbyProvince] = useState('')
-  const [nearbySourceLabel, setNearbySourceLabel] = useState('')
-  const [nearbyDetectedProvider, setNearbyDetectedProvider] = useState<LiveNearbyProvider | null>(null)
-  const [nearbyChannels, setNearbyChannels] = useState<LiveNearbyChannel[]>([])
-  const [nearbyScanned, setNearbyScanned] = useState(0)
-  const [nearbyLoading, setNearbyLoading] = useState(false)
-  const [nearbySources, setNearbySources] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('ysc.liveNearbySources') || '[]') as string[]
-    } catch {
-      return []
-    }
-  })
-  const [sourceDraft, setSourceDraft] = useState('')
-
-  useEffect(() => {
-    localStorage.setItem('ysc.liveNearbySources', JSON.stringify(nearbySources))
-  }, [nearbySources])
+  // 动态直播订阅：只管理用户主动提供的地址，不内置任何源
+  const [subscriptions, setSubscriptions] = useState<LiveSubscription[]>([])
+  const [subsLoading, setSubsLoading] = useState(false)
+  const [subsRefreshing, setSubsRefreshing] = useState<string[]>([])
+  const [subsRefreshAll, setSubsRefreshAll] = useState(false)
+  const [subNameDraft, setSubNameDraft] = useState('')
+  const [subUrlDraft, setSubUrlDraft] = useState('')
+  const [subIntervalDraft, setSubIntervalDraft] = useState('60')
+  const [addingSub, setAddingSub] = useState(false)
 
   /** 已经交给主进程探过的地址，避免每次切分组都重探一遍 */
   const warmedRef = useRef<Set<string>>(new Set())
@@ -142,11 +120,31 @@ export function Live(): JSX.Element {
   const stageRef = useRef<HTMLDivElement | null>(null)
   const artRef = useRef<ReturnType<typeof createArt> | null>(null)
 
-  const liveSourceCount = sources.reduce((sum, s) => sum + s.liveCount, 0)
-
   useEffect(() => {
     void loadLive()
   }, [loadLive])
+
+  const reloadSubscriptions = useCallback(async (): Promise<LiveSubscription[]> => {
+    setSubsLoading(true)
+    try {
+      const list = await window.api.live.subs.list()
+      setSubscriptions(list)
+      return list
+    } catch (err) {
+      notify(`读取动态直播订阅失败：${(err as Error).message}`, 'danger')
+      return []
+    } finally {
+      setSubsLoading(false)
+    }
+  }, [notify])
+
+  useEffect(() => {
+    void reloadSubscriptions()
+    return window.api.live.subs.onChanged(() => {
+      void reloadSubscriptions()
+      void loadLive(true)
+    })
+  }, [reloadSubscriptions, loadLive])
 
   const rawGroups = live?.groups ?? []
 
@@ -169,7 +167,7 @@ export function Live(): JSX.Element {
   }, [live])
 
   /**
-   * 聚合所有来源（订阅里的直播 + 周边运营商按省份拉取的源）并归类。
+   * 聚合已启用的用户配置源与用户自填订阅中的频道并归类。
    * 同名频道合并成多线路卡片，方便逐条测速、挑最快的一条播放。
    */
   const mergedPool = useMemo(() => {
@@ -189,11 +187,8 @@ export function Live(): JSX.Element {
         for (const u of c.urls) add(c.name, c.group, u.url, u.source)
       }
     }
-    for (const nc of nearbyChannels) {
-      add(nc.name, nc.group || '周边运营商', nc.url, nc.source)
-    }
     return [...map.values()]
-  }, [rawGroups, nearbyChannels])
+  }, [rawGroups])
 
   /** 央视 / 地方卫视 / 其他频道三类，聚合各地同名频道 */
   const categoryGroups = useMemo(() => {
@@ -432,43 +427,106 @@ export function Live(): JSX.Element {
     [health, notify, probe]
   )
 
-  const runNearby = useCallback(
-    async (
-      provider: LiveNearbyProvider = nearbyProvider,
-      provinceKey: string = nearbyProvinceKey
-    ): Promise<void> => {
-      setNearbyLoading(true)
+  const addLiveSubscription = useCallback(async (): Promise<void> => {
+    const url = subUrlDraft.trim()
+    if (!/^https?:\/\//i.test(url)) {
+      notify('请输入以 http:// 或 https:// 开头的动态 m3u / txt 地址', 'warn')
+      return
+    }
+    const refreshMinutes = Number(subIntervalDraft)
+    if (!Number.isInteger(refreshMinutes) || refreshMinutes < 1 || refreshMinutes > 1440) {
+      notify('自动刷新间隔需为 1 到 1440 分钟', 'warn')
+      return
+    }
+    setAddingSub(true)
+    try {
+      const sub = await window.api.live.subs.add({
+        name: subNameDraft.trim() || undefined,
+        url,
+        refreshMinutes
+      })
+      setSubNameDraft('')
+      setSubUrlDraft('')
+      await reloadSubscriptions()
+      await loadLive(true)
+      notify(
+        sub.error
+          ? `已添加「${sub.name}」，但暂时无法刷新：${sub.error}`
+          : `已添加「${sub.name}」，解析到 ${sub.channelCount ?? 0} 个频道`,
+        sub.error ? 'warn' : 'success'
+      )
+    } catch (err) {
+      notify(`添加动态订阅失败：${(err as Error).message}`, 'danger')
+    } finally {
+      setAddingSub(false)
+    }
+  }, [subUrlDraft, subIntervalDraft, subNameDraft, reloadSubscriptions, loadLive, notify])
+
+  const refreshLiveSubscription = useCallback(
+    async (id: string): Promise<void> => {
+      setSubsRefreshing((prev) => (prev.includes(id) ? prev : [...prev, id]))
       try {
-        const res = await window.api.live.nearby(provider, provinceKey, nearbySources)
-        setNearbyLocation(res.location)
-        setNearbyProvince(res.province)
-        setNearbySourceLabel(res.sourceLabel)
-        setNearbyDetectedProvider(res.detectedProvider)
-        setNearbyChannels(res.channels)
-        setNearbyScanned(res.scannedSources)
-        if (res.error) notify(res.error, 'warn')
+        const sub = await window.api.live.subs.refresh(id)
+        await reloadSubscriptions()
+        await loadLive(true)
+        if (sub?.error) notify(`刷新「${sub.name}」失败：${sub.error}`, 'warn')
+        else if (sub) notify(`「${sub.name}」已刷新，${sub.channelCount ?? 0} 个频道`, 'success')
       } catch (err) {
-        notify(`周边直播搜索失败：${(err as Error).message}`, 'danger')
+        notify(`刷新动态订阅失败：${(err as Error).message}`, 'danger')
       } finally {
-        setNearbyLoading(false)
+        setSubsRefreshing((prev) => prev.filter((x) => x !== id))
       }
     },
-    [nearbyProvider, nearbyProvinceKey, nearbySources, notify]
+    [reloadSubscriptions, loadLive, notify]
   )
 
-  const addNearbySource = useCallback((): void => {
-    const value = sourceDraft.trim()
-    if (!/^https?:\/\//i.test(value)) {
-      notify('请填写以 http:// 或 https:// 开头的 m3u / txt 地址', 'warn')
-      return
+  const refreshAllLiveSubscriptions = useCallback(async (): Promise<void> => {
+    setSubsRefreshAll(true)
+    try {
+      const list = await window.api.live.subs.refreshAll()
+      await reloadSubscriptions()
+      await loadLive(true)
+      const failedCount = list.filter((s) => s.error).length
+      notify(
+        failedCount
+          ? `动态订阅刷新完成：${list.length - failedCount} 个成功，${failedCount} 个失败`
+          : `动态订阅刷新完成：${list.length} 个订阅`,
+        failedCount ? 'warn' : 'success'
+      )
+    } catch (err) {
+      notify(`刷新动态订阅失败：${(err as Error).message}`, 'danger')
+    } finally {
+      setSubsRefreshAll(false)
     }
-    if (nearbySources.includes(value)) {
-      notify('这个源已经添加过了', 'warn')
-      return
-    }
-    setNearbySources((prev) => [...prev, value])
-    setSourceDraft('')
-  }, [nearbySources, sourceDraft, notify])
+  }, [reloadSubscriptions, loadLive, notify])
+
+  const updateLiveSubscription = useCallback(
+    async (id: string, patch: Partial<Pick<LiveSubscription, 'enabled' | 'refreshMinutes'>>): Promise<void> => {
+      try {
+        const updated = await window.api.live.subs.update(id, patch)
+        if (updated) setSubscriptions((prev) => prev.map((s) => (s.id === id ? updated : s)))
+        await reloadSubscriptions()
+        await loadLive(true)
+      } catch (err) {
+        notify(`更新动态订阅失败：${(err as Error).message}`, 'danger')
+      }
+    },
+    [reloadSubscriptions, loadLive, notify]
+  )
+
+  const removeLiveSubscription = useCallback(
+    async (sub: LiveSubscription): Promise<void> => {
+      try {
+        await window.api.live.subs.remove(sub.id)
+        await reloadSubscriptions()
+        await loadLive(true)
+        notify(`已移除动态订阅「${sub.name}」`, 'success')
+      } catch (err) {
+        notify(`移除动态订阅失败：${(err as Error).message}`, 'danger')
+      }
+    },
+    [reloadSubscriptions, loadLive, notify]
+  )
 
   // 把播放器拉回视野。频道多的时候（「地方频道」一个分组就有 247 个），
   // 点列表靠下的频道时播放器早就滚出屏幕了，不拉回来就只看得到声音。
@@ -523,29 +581,6 @@ export function Live(): JSX.Element {
 
   const shown = showDead ? channels : visible
 
-  if (!liveSourceCount && !live?.total) {
-    return (
-      <div className="page">
-        <div className="page-head">
-          <div>
-            <div className="page-title">电视直播</div>
-            <div className="page-sub">来自已启用订阅中的电视直播频道</div>
-          </div>
-        </div>
-        <EmptyState
-          icon={<Icon name="live" size={26} />}
-          title="当前配置里没有直播源"
-          desc="当前已启用的订阅源暂未包含电视直播频道，可添加带直播列表的配置源后重试。"
-          actions={
-            <NavLink to="/settings" className="btn btn-primary">
-              管理配置源
-            </NavLink>
-          }
-        />
-      </div>
-    )
-  }
-
   const failed = live?.sources.filter((s) => s.error) ?? []
   const channelCount = mergedPool.length
 
@@ -556,8 +591,8 @@ export function Live(): JSX.Element {
           <div className="page-title">电视直播</div>
           <div className="page-sub">
             {liveLoading
-              ? '正在拉取频道列表…'
-              : `央视 ${categoryGroups[0].channels.length} · 地方卫视 ${categoryGroups[1].channels.length} · 共 ${channelCount} 个频道（各地源已聚合，按测速排序）`}
+              ? '正在读取已添加的频道清单…'
+              : `央视 ${categoryGroups[0].channels.length} · 地方卫视 ${categoryGroups[1].channels.length} · 共 ${channelCount} 个频道（已添加清单聚合，按测速排序）`}
           </div>
         </div>
         <div className="page-actions">
@@ -588,130 +623,137 @@ export function Live(): JSX.Element {
         </div>
       </div>
 
-      <section className="panel nearby-panel">
-        <div className="nearby-head">
+      <section className="panel live-subscription-panel">
+        <div className="live-subscription-head">
           <div>
-            <div className="nearby-title">周边运营商直播</div>
+            <div className="live-subscription-title">动态直播源订阅</div>
             <div className="text-3 fs-12">
-              {nearbyLocation ? `当前定位：${nearbyLocation}` : '尚未检测定位'} · 自动定位省份后优先拉取 CHINA-IPTV 分省单播清单
+              添加你自己的动态 m3u / txt 地址，可定时自动刷新；本软件不提供或内置任何直播源。
             </div>
-            {nearbySourceLabel ? (
-              <div className="text-3 fs-12">
-                当前结果：{nearbySourceLabel}
-                {nearbyDetectedProvider ? ` · 本机网络识别为${PROVIDER_LABEL[nearbyDetectedProvider]}` : ''}
-              </div>
-            ) : null}
+            <div className="text-3 fs-12">
+              可填写 iptv-api / iptv-checker 等工具生成的订阅地址。刷新成功后频道会并入直播列表并参与连接测速。
+            </div>
           </div>
           <button
             type="button"
-            className="btn btn-primary btn-sm"
-            disabled={nearbyLoading}
-            onClick={() => void runNearby()}
+            className="btn btn-ghost btn-sm"
+            disabled={subsRefreshAll || subsLoading || !subscriptions.some((s) => s.enabled)}
+            onClick={() => void refreshAllLiveSubscriptions()}
           >
-            {nearbyLoading ? <span className="spin" /> : <Icon name="search" size={13} />}
-            {nearbyLoading ? '搜索中…' : '搜索周边'}
+            {subsRefreshAll ? <span className="spin" /> : <Icon name="refresh" size={13} />}
+            全部刷新
           </button>
         </div>
 
-        <div className="nearby-source-row">
-          <label className="fs-12 text-3 nowrap">省份</label>
-          <select
-            className="input"
-            value={nearbyProvinceKey}
-            onChange={(e) => {
-              const next = e.target.value
-              setNearbyProvinceKey(next)
-              void runNearby(nearbyProvider, next)
-            }}
-          >
-            <option value="auto">自动定位（推荐）</option>
-            <option value="public">全国公开清单</option>
-            {Object.entries(PROVINCE_PINYIN).map(([name, key]) => (
-              <option key={key} value={key}>
-                {name}
-              </option>
-            ))}
-          </select>
-          <span className="text-3 fs-12">
-            {nearbyProvince ? `已定位：${nearbyProvince}` : '自动模式按当前 IP 定位省份'}
-          </span>
-        </div>
-
-        <div className="chips nearby-providers">
-          {(['telecom', 'unicom', 'mobile'] as LiveNearbyProvider[]).map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={`chip ${nearbyProvider === p ? 'active' : ''}`}
-              onClick={() => {
-                setNearbyProvider(p)
-                void runNearby(p)
-              }}
-            >
-              {PROVIDER_LABEL[p]}
-            </button>
-          ))}
-          <span className="text-3 fs-12" style={{ alignSelf: 'center' }}>
-            {nearbyScanned ? `已扫描 ${nearbyScanned} 个清单 · ${nearbyChannels.length} 条结果` : ''}
-          </span>
-        </div>
-
-        <div className="nearby-source-row">
+        <div className="live-subscription-form">
+          <input
+            className="input live-subscription-name"
+            placeholder="名称（可选）"
+            value={subNameDraft}
+            onChange={(e) => setSubNameDraft(e.target.value)}
+          />
           <input
             className="input grow"
-            placeholder="补充本地运营商清单地址（m3u / txt），留空则只用内置公开源"
-            value={sourceDraft}
-            onChange={(e) => setSourceDraft(e.target.value)}
+            type="url"
+            placeholder="粘贴你自己的 m3u / txt 订阅地址（http:// 或 https://）"
+            value={subUrlDraft}
+            onChange={(e) => setSubUrlDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') addNearbySource()
+              if (e.key === 'Enter') void addLiveSubscription()
             }}
           />
-          <button type="button" className="btn btn-sm" onClick={addNearbySource}>
-            <Icon name="plus" size={13} /> 添加源
+          <label className="live-subscription-interval">
+            <span>每</span>
+            <input
+              className="input"
+              type="number"
+              min={1}
+              max={1440}
+              step={1}
+              value={subIntervalDraft}
+              onChange={(e) => setSubIntervalDraft(e.target.value)}
+              aria-label="自动刷新间隔分钟"
+            />
+            <span>分钟</span>
+          </label>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={addingSub || !subUrlDraft.trim()}
+            onClick={() => void addLiveSubscription()}
+          >
+            {addingSub ? <span className="spin" /> : <Icon name="plus" size={13} />}
+            添加订阅
           </button>
         </div>
-        {nearbySources.length ? (
-          <div className="chips" style={{ marginTop: 6 }}>
-            {nearbySources.map((s) => (
-              <span key={s} className="chip">
-                <span className="truncate" style={{ maxWidth: 320 }} title={s}>
-                  {s}
-                </span>
-                <button
-                  type="button"
-                  title="移除"
-                  onClick={() => setNearbySources((prev) => prev.filter((x) => x !== s))}
-                >
-                  <Icon name="close" size={11} />
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
 
-        {nearbyChannels.length ? (
-          <div className="nearby-list">
-            {nearbyChannels.map((c) => (
-              <button
-                key={`${c.source}-${c.url}`}
-                type="button"
-                className="nearby-row"
-                title={c.url}
-                onClick={() =>
-                  void play({
-                    name: c.name,
-                    group: c.group,
-                    urls: [{ url: c.url, source: c.source }]
-                  })
-                }
-              >
-                <span className="nearby-row-name truncate">{c.name}</span>
-                <span className="nearby-row-group truncate">{c.group}</span>
-                <span className="nearby-row-go">播放</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <div className="live-subscription-list">
+          {subsLoading && !subscriptions.length ? (
+            <div className="field-hint">正在读取订阅…</div>
+          ) : subscriptions.length ? (
+            subscriptions.map((sub) => (
+              <div className={`live-subscription-row${sub.enabled ? '' : ' is-disabled'}`} key={sub.id}>
+                <label className="live-subscription-enabled">
+                  <input
+                    type="checkbox"
+                    checked={sub.enabled}
+                    onChange={(e) => void updateLiveSubscription(sub.id, { enabled: e.target.checked })}
+                    aria-label={`${sub.enabled ? '停用' : '启用'}${sub.name}`}
+                  />
+                  <span className="live-subscription-name truncate" title={sub.name}>{sub.name}</span>
+                </label>
+                <span className="live-subscription-url mono truncate" title={sub.url}>{sub.url}</span>
+                <label className="live-subscription-interval live-subscription-row-interval">
+                  <span>每</span>
+                  <select
+                    className="input"
+                    value={sub.refreshMinutes}
+                    onChange={(e) => void updateLiveSubscription(sub.id, { refreshMinutes: Number(e.target.value) })}
+                    aria-label={`${sub.name}自动刷新间隔`}
+                  >
+                    {[...new Set([sub.refreshMinutes, 1, 5, 15, 30, 60, 120, 360, 720, 1440])]
+                      .sort((a, b) => a - b)
+                      .map((minutes) => (
+                        <option key={minutes} value={minutes}>{minutes}</option>
+                      ))}
+                  </select>
+                  <span>分钟</span>
+                </label>
+                <span className="live-subscription-status text-3 fs-12">
+                  {sub.error
+                    ? <span className="text-danger" title={sub.error}>刷新失败：{sub.error}</span>
+                    : `${sub.channelCount ?? 0} 个频道`}
+                  <span className="live-subscription-last">
+                    {sub.lastAt ? ` · ${new Date(sub.lastAt).toLocaleString()}` : ' · 尚未成功刷新'}
+                  </span>
+                </span>
+                <div className="live-subscription-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={!sub.enabled || subsRefreshing.includes(sub.id)}
+                    onClick={() => void refreshLiveSubscription(sub.id)}
+                    title="立即刷新"
+                  >
+                    {subsRefreshing.includes(sub.id) ? <span className="spin" /> : <Icon name="refresh" size={13} />}
+                    刷新
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => void removeLiveSubscription(sub)}
+                    title="移除此订阅"
+                  >
+                    <Icon name="close" size={13} />
+                    移除
+                  </button>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="field-hint">还没有动态订阅。添加你自己的地址后，频道会在成功刷新后出现在下方列表。</div>
+          )}
+        </div>
       </section>
 
       {failed.length ? (

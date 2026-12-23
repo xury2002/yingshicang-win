@@ -1,60 +1,61 @@
 /* ==========================================================================
-   设计变量 —— 影视仓风格深空蓝紫主题
-   以影视仓 TV 版的视觉为基准：深蓝紫背景、玻璃感深色面板、亮蓝强调色。
+   设计变量 —— Apple 设计语言
+   深空灰中性底色 + 系统蓝强调 + 毛玻璃层次 + spring 动效。
+   保留影视聚合功能布局，用苹果的设计语言重新演绎：简洁、克制、留白、质感。
    ========================================================================== */
 
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  /* 背景 */
-  --bg: #0b0b1e;
-  --bg-2: #12132e;
-  --bg-3: #1a1c40;
-  --bg-hover: #1e214a;
-  --surface: #171938;
-  --surface-2: #1c1f44;
-  --surface-translucent: rgba(20, 22, 52, 0.86);
-  --surface-overlay: rgba(17, 19, 46, 0.97);
-  --skeleton-1: #1b1d42;
-  --skeleton-2: #252858;
+  /* 背景：苹果深空灰，克制的中性色而非蓝紫 */
+  --bg: #141416;
+  --bg-2: #1c1c1e;
+  --bg-3: #242427;
+  --bg-hover: #2c2c2f;
+  --surface: #1e1e21;
+  --surface-2: #262629;
+  --surface-translucent: rgba(32, 32, 36, 0.72);
+  --surface-overlay: rgba(44, 44, 50, 0.94);
+  --skeleton-1: #262629;
+  --skeleton-2: #323236;
 
-  /* 边框与分割 */
-  --border: rgba(122, 138, 230, 0.16);
-  --border-strong: rgba(132, 152, 255, 0.32);
+  /* 边框与分割：极细、靠明暗而非彩色 */
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
 
-  /* 文字 */
-  --text: #f3f5ff;
-  --text-2: #b9c0e4;
-  --text-3: #8d95bd;
-  --text-4: #606894;
+  /* 文字：苹果文字灰度层级 */
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+  --text-3: #86868b;
+  --text-4: #6e6e73;
 
-  /* 强调色：影视仓亮蓝（设置里可改） */
-  --accent: #2fa8ff;
-  --accent-hover: #56bcff;
-  --accent-soft: rgba(47, 168, 255, 0.16);
-  --accent-border: rgba(47, 168, 255, 0.45);
+  /* 强调色：Apple 系统蓝（设置里可改，JS 注入到 --accent） */
+  --accent: #0a84ff;
+  --accent-hover: #409cff;
+  --accent-soft: rgba(10, 132, 255, 0.16);
+  --accent-border: rgba(10, 132, 255, 0.42);
 
-  /* 语义色 */
-  --success: #34d399;
-  --success-soft: rgba(52, 211, 153, 0.14);
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.14);
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
+  /* 语义色：Apple 系统色 */
+  --success: #30d158;
+  --success-soft: rgba(48, 209, 88, 0.14);
+  --warn: #ffd60a;
+  --warn-soft: rgba(255, 214, 10, 0.14);
+  --danger: #ff453a;
+  --danger-soft: rgba(255, 69, 58, 0.14);
 
-  /* 圆角 */
-  --radius-xs: 4px;
+  /* 圆角：苹果的柔和圆角 */
+  --radius-xs: 5px;
   --radius-s: 8px;
-  --radius: 10px;
-  --radius-l: 14px;
-  --radius-xl: 18px;
+  --radius: 12px;
+  --radius-l: 16px;
+  --radius-xl: 22px;
 
-  /* 阴影 */
-  --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.35);
-  --shadow-2: 0 6px 18px rgba(0, 0, 0, 0.45);
-  --shadow-3: 0 10px 28px rgba(0, 0, 0, 0.55);
-  --shadow-pop: 0 16px 44px rgba(0, 0, 0, 0.65);
+  /* 阴影：大范围、极淡、自然 */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-3: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 24px 64px rgba(0, 0, 0, 0.6);
 
   /* 尺寸 */
   --topbar-h: 56px;
@@ -70,27 +71,38 @@
 
   /* 内容区 */
   --poster-min: 158px;
-  --poster-ratio: 1.5; /* 宽/高 = 2:3 */
+  --poster-ratio: 1.5;
 
-  /* 字体 */
-  --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* 字体：苹果系统字体优先 */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI Variable", system-ui, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --font-num: "SF Mono", "Cascadia Mono", Consolas, var(--font);
+  --font-size-base: 16px;
 
-  /* 影视仓专用 */
-  --ysc-blue: #2fa8ff;
-  --ysc-panel: rgba(27, 30, 66, 0.72);
-  --ysc-panel-solid: #191c42;
-  --ysc-tile: rgba(28, 31, 70, 0.78);
-  --ysc-tile-hover: rgba(38, 44, 96, 0.9);
-  --ysc-tile-border: rgba(128, 144, 240, 0.18);
-  --ysc-glow: rgba(47, 168, 255, 0.35);
+  /* 毛玻璃层次：Apple 的 material */
+  --glass-bg: rgba(30, 30, 34, 0.62);
+  --glass-bg-strong: rgba(36, 36, 42, 0.82);
+  --glass-blur: blur(24px) saturate(180%);
+  --glass-blur-light: blur(16px) saturate(160%);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-highlight: rgba(255, 255, 255, 0.06);
 
-  /* 动效 */
-  --ease: cubic-bezier(0.4, 0, 0.2, 1);
-  --dur: 160ms;
+  /* 影音盒子专用（沿用变量接口，苹果化取值） */
+  --ysc-blue: var(--accent);
+  --ysc-panel: var(--glass-bg-strong);
+  --ysc-panel-solid: #1e1e21;
+  --ysc-tile: rgba(44, 44, 50, 0.56);
+  --ysc-tile-hover: rgba(58, 58, 66, 0.72);
+  --ysc-tile-border: rgba(255, 255, 255, 0.09);
+  --ysc-glow: rgba(10, 132, 255, 0.4);
+
+  /* 动效：Apple spring-like 缓动，柔顺而有质感 */
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur: 220ms;
+  --dur-slow: 420ms;
 }
 
-/* 紧凑密度：进一步压缩间距，一屏塞下更多内容 */
+/* 紧凑密度 */
 :root[data-density='compact'] {
   --gap-s: 6px;
   --gap: 12px;
@@ -107,48 +119,57 @@
   --poster-min: 176px;
 }
 
-/* 浅色主题（可切换，但默认走上面的影视仓深色） */
+/* 浅色主题：苹果浅色材质 */
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg: #f4f6fc;
-  --bg-2: #eef1fa;
-  --bg-3: #e6eaf6;
-  --bg-hover: #e9edf9;
+  --bg: #f5f5f7;
+  --bg-2: #ffffff;
+  --bg-3: #ebebef;
+  --bg-hover: #e8e8ed;
   --surface: #ffffff;
-  --surface-2: #f7f9ff;
-  --surface-translucent: rgba(255, 255, 255, 0.86);
-  --surface-overlay: rgba(255, 255, 255, 0.96);
-  --skeleton-1: #e9edf7;
-  --skeleton-2: #dde3f2;
+  --surface-2: #f5f5f7;
+  --surface-translucent: rgba(255, 255, 255, 0.76);
+  --surface-overlay: rgba(252, 252, 254, 0.96);
+  --skeleton-1: #ececf0;
+  --skeleton-2: #dedee4;
 
-  --border: #e2e7f4;
-  --border-strong: #cfd7ec;
+  --border: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.16);
 
-  --text: #1b2140;
-  --text-2: #4d5678;
-  --text-3: #7c85a6;
-  --text-4: #a8afc8;
+  --text: #1d1d1f;
+  --text-2: #515154;
+  --text-3: #86868b;
+  --text-4: #a1a1a6;
 
-  --accent-soft: rgba(47, 168, 255, 0.12);
-  --accent-border: rgba(47, 168, 255, 0.35);
+  --accent: #007aff;
+  --accent-hover: #0071e3;
+  --accent-soft: rgba(0, 122, 255, 0.1);
+  --accent-border: rgba(0, 122, 255, 0.32);
 
-  --success: #16a34a;
-  --success-soft: #ecfdf3;
-  --warn: #d97706;
-  --warn-soft: #fff7ed;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
+  --success: #34c759;
+  --success-soft: #e8f9ed;
+  --warn: #ff9f0a;
+  --warn-soft: #fff6e8;
+  --danger: #ff3b30;
+  --danger-soft: #fdeceb;
 
-  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-2: 0 4px 12px rgba(15, 23, 42, 0.08);
-  --shadow-3: 0 8px 24px rgba(15, 23, 42, 0.12);
-  --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.16);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --shadow-3: 0 16px 40px rgba(0, 0, 0, 0.12);
+  --shadow-pop: 0 24px 64px rgba(0, 0, 0, 0.16);
 
-  --ysc-panel: rgba(255, 255, 255, 0.9);
+  --glass-bg: rgba(255, 255, 255, 0.7);
+  --glass-bg-strong: rgba(255, 255, 255, 0.82);
+  --glass-blur: blur(24px) saturate(180%);
+  --glass-blur-light: blur(16px) saturate(160%);
+  --glass-border: rgba(255, 255, 255, 0.6);
+  --glass-highlight: rgba(255, 255, 255, 0.5);
+
+  --ysc-panel: rgba(255, 255, 255, 0.82);
   --ysc-panel-solid: #ffffff;
-  --ysc-tile: rgba(255, 255, 255, 0.92);
-  --ysc-tile-hover: #eef3ff;
-  --ysc-tile-border: #dbe3f5;
-  --ysc-glow: rgba(47, 168, 255, 0.22);
+  --ysc-tile: rgba(255, 255, 255, 0.66);
+  --ysc-tile-hover: rgba(255, 255, 255, 0.92);
+  --ysc-tile-border: rgba(0, 0, 0, 0.07);
+  --ysc-glow: rgba(0, 122, 255, 0.24);
 }

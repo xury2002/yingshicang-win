@@ -14,6 +14,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   density: 'compact',
   sidebarCollapsed: false,
   homeSites: [],
+  homeSiteOrder: [],
+  homePosterSize: 'medium',
+  homeDisplayMode: 'poster',
   externalPlayer: { command: '', args: ['{url}'], prefer: ['PotPlayer', 'mpv', 'VLC'] },
   window: { width: 1440, height: 900 },
   netdisk: {
@@ -43,6 +46,12 @@ export async function getSettings(): Promise<AppSettings> {
     ...DEFAULT_SETTINGS,
     ...stored,
     homeSites: Array.isArray(stored.homeSites) ? stored.homeSites.filter((x) => typeof x === 'string' && x) : [],
+    homeSiteOrder: Array.isArray(stored.homeSiteOrder)
+      ? [...new Set(stored.homeSiteOrder.filter((x) => typeof x === 'string' && x))]
+      : [],
+    homePosterSize:
+      stored.homePosterSize === 'small' || stored.homePosterSize === 'large' ? stored.homePosterSize : 'medium',
+    homeDisplayMode: stored.homeDisplayMode === 'list' ? 'list' : 'poster',
     externalPlayer: { ...DEFAULT_SETTINGS.externalPlayer, ...(stored.externalPlayer ?? {}) },
     window: { ...DEFAULT_SETTINGS.window, ...(stored.window ?? {}) },
     netdisk: { ...DEFAULT_SETTINGS.netdisk, ...(stored.netdisk ?? {}) },

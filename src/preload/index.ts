@@ -19,9 +19,8 @@ import type {
   LibrarySnapshot,
   LiveResult,
   LiveResolved,
+  LiveSubscription,
   LiveHealth,
-  LiveNearbyProvider,
-  LiveNearbyResult,
   NetdiskAccountStatus,
   NetdiskProviderId,
   PlayerInfo,
@@ -85,7 +84,9 @@ const api = {
       ipcRenderer.invoke(IPC.sitesSetEnabled, key, enabled),
     setAllEnabled: (keys: string[], enabled: boolean): Promise<void> =>
       ipcRenderer.invoke(IPC.sitesSetAllEnabled, keys, enabled),
-    test: (key: string): Promise<TestResult> => ipcRenderer.invoke(IPC.sitesTest, key)
+    test: (key: string): Promise<TestResult> => ipcRenderer.invoke(IPC.sitesTest, key),
+    exportConfig: (): Promise<{ canceled: boolean; filePath?: string; count: number }> =>
+      ipcRenderer.invoke(IPC.sitesExportConfig)
   },
 
   search: {
@@ -120,12 +121,6 @@ const api = {
   },
 
   live: {
-    nearby: (
-      provider: LiveNearbyProvider,
-      provinceKey?: string,
-      sources?: string[]
-    ): Promise<LiveNearbyResult> =>
-      ipcRenderer.invoke(IPC.liveNearby, provider, provinceKey || 'auto', sources ?? []),
     load: (force = false): Promise<LiveResult> => ipcRenderer.invoke(IPC.liveLoad, force),
     resolve: (url: string): Promise<LiveResolved> => ipcRenderer.invoke(IPC.liveResolve, url),
     health: (): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveHealth),
@@ -133,7 +128,26 @@ const api = {
       urls: string[],
       options?: { timeout?: number; force?: boolean }
     ): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveProbe, urls, options),
-    clearHealth: (): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveClearHealth)
+    clearHealth: (): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveClearHealth),
+    /** 动态直播源订阅：地址由用户自行添加，软件不内置任何源 */
+    subs: {
+      list: (): Promise<LiveSubscription[]> => ipcRenderer.invoke(IPC.liveSubsList),
+      add: (input: { name?: string; url: string; refreshMinutes?: number }): Promise<LiveSubscription> =>
+        ipcRenderer.invoke(IPC.liveSubsAdd, input),
+      update: (
+        id: string,
+        patch: Partial<Pick<LiveSubscription, 'name' | 'url' | 'enabled' | 'refreshMinutes'>>
+      ): Promise<LiveSubscription | null> => ipcRenderer.invoke(IPC.liveSubsUpdate, id, patch),
+      remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.liveSubsRemove, id),
+      refresh: (id: string): Promise<LiveSubscription | null> =>
+        ipcRenderer.invoke(IPC.liveSubsRefresh, id),
+      refreshAll: (): Promise<LiveSubscription[]> => ipcRenderer.invoke(IPC.liveSubsRefreshAll),
+      onChanged: (cb: () => void): (() => void) => {
+        const listener = (): void => cb()
+        ipcRenderer.on(IPC.liveSubsChanged, listener)
+        return () => ipcRenderer.removeListener(IPC.liveSubsChanged, listener)
+      }
+    }
   },
 
   library: {

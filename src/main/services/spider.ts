@@ -244,8 +244,12 @@ export async function spiderTest(site: Site): Promise<TestResult> {
     const active = getActiveSiteDomain(site)
     const host = active ? new URL(active).host : ''
     const ms = Date.now() - start
-    if (!home.list.length && !home.classes.length) {
-      return { ok: false, ms, message: `页面可访问(${host})，但未解析出片单或分类` }
+    if (!home.list.length) {
+      return {
+        ok: false,
+        ms,
+        message: `页面可访问(${host})，返回 0 条片单 / ${home.classes.length} 个分类`
+      }
     }
     return {
       ok: true,

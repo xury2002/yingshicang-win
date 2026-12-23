@@ -14,7 +14,8 @@ const savedSitesUi = {
   kw: '',
   typeFilter: 'all' as 'all' | SiteType,
   sourceFilter: 'all',
-  onlyEnabled: false
+  onlyEnabled: false,
+  hideTestFailuresAndEmpty: false
 }
 
 export function Sites(): JSX.Element {
@@ -28,6 +29,9 @@ export function Sites(): JSX.Element {
   const [typeFilter, setTypeFilter] = useState<'all' | SiteType>(() => savedSitesUi.typeFilter)
   const [sourceFilter, setSourceFilter] = useState<string>(() => savedSitesUi.sourceFilter)
   const [onlyEnabled, setOnlyEnabled] = useState(() => savedSitesUi.onlyEnabled)
+  const [hideTestFailuresAndEmpty, setHideTestFailuresAndEmpty] = useState(
+    () => savedSitesUi.hideTestFailuresAndEmpty
+  )
   const [testing, setTesting] = useState<Record<string, boolean>>({})
   const [health, setHealth] = useState<Record<string, { ok: boolean; text: string }>>({})
 
@@ -36,7 +40,8 @@ export function Sites(): JSX.Element {
     savedSitesUi.typeFilter = typeFilter
     savedSitesUi.sourceFilter = sourceFilter
     savedSitesUi.onlyEnabled = onlyEnabled
-  }, [kw, typeFilter, sourceFilter, onlyEnabled])
+    savedSitesUi.hideTestFailuresAndEmpty = hideTestFailuresAndEmpty
+  }, [kw, typeFilter, sourceFilter, onlyEnabled, hideTestFailuresAndEmpty])
 
   useScrollMemory('sites', '.app-content', sites.length > 0)
 
@@ -57,6 +62,14 @@ export function Sites(): JSX.Element {
       if (typeFilter !== 'all' && s.type !== typeFilter) return false
       if (sourceFilter !== 'all' && s.sourceName !== sourceFilter) return false
       if (onlyEnabled && !s.enabled) return false
+      if (hideTestFailuresAndEmpty) {
+        const lastTest = health[s.key]
+        const passed = lastTest ? lastTest.ok : s.health === undefined || s.health >= 0
+        const hasZeroItems = lastTest
+          ? /\b0\s*条片单/.test(lastTest.text)
+          : Boolean(s.healthEmpty)
+        if (!passed || hasZeroItems) return false
+      }
       if (!k) return true
       return (
         s.name.toLowerCase().includes(k) ||
@@ -64,9 +77,9 @@ export function Sites(): JSX.Element {
         s.api.toLowerCase().includes(k)
       )
     })
-  }, [sites, kw, typeFilter, sourceFilter, onlyEnabled])
+  }, [sites, kw, typeFilter, sourceFilter, onlyEnabled, hideTestFailuresAndEmpty, health])
 
-  async function test(site: Site): Promise<void> {
+  async function test(site: Site): Promise<boolean> {
     setTesting((t) => ({ ...t, [site.key]: true }))
     try {
       const result = await window.api.sites.test(site.key)
@@ -75,6 +88,12 @@ export function Sites(): JSX.Element {
         [site.key]: { ok: result.ok, text: result.ok ? `${result.ms}ms · ${result.message}` : result.message }
       }))
       if (!result.ok) notify(`${site.name}：${result.message}`, 'warn')
+      return !result.ok || /\b0\s*条片单/.test(result.message)
+    } catch (err) {
+      const message = (err as Error).message || '测试失败'
+      setHealth((h) => ({ ...h, [site.key]: { ok: false, text: message } }))
+      notify(`${site.name}：${message}`, 'warn')
+      return true
     } finally {
       setTesting((t) => {
         const next = { ...t }
@@ -84,10 +103,18 @@ export function Sites(): JSX.Element {
     }
   }
 
+  async function testOneAndDisableInvalid(site: Site): Promise<void> {
+    if (await test(site)) await setSiteEnabled(site.key, false)
+  }
+
   async function testAllVisible(): Promise<void> {
     const targets = filtered.filter((s) => !s.unsupported && s.enabled)
-    for (const site of targets) await test(site)
-    notify(`已测试 ${targets.length} 个站点`, 'success')
+    const failedKeys: string[] = []
+    for (const site of targets) {
+      if (await test(site)) failedKeys.push(site.key)
+    }
+    if (failedKeys.length) await setSitesEnabled(failedKeys, false)
+    notify(`已测试 ${targets.length} 个站点，自动停用 ${failedKeys.length} 个失败或 0 条片单站点`, 'success')
   }
 
   const enabledKeys = filtered.filter((s) => s.enabled).map((s) => s.key)
@@ -186,7 +213,18 @@ export function Sites(): JSX.Element {
 
         <button
           type="button"
+          className={`chip${hideTestFailuresAndEmpty ? ' active' : ''}`}
+          aria-pressed={hideTestFailuresAndEmpty}
+          title="隐藏最近一次测试失败，或测试结果显示 0 条片单的站点"
+          onClick={() => setHideTestFailuresAndEmpty((v) => !v)}
+        >
+          隐藏测试失败与 0 条片单
+        </button>
+
+        <button
+          type="button"
           className={`chip${onlyEnabled ? ' active' : ''}`}
+          aria-pressed={onlyEnabled}
           onClick={() => setOnlyEnabled((v) => !v)}
         >
           只看已启用
@@ -248,7 +286,7 @@ export function Sites(): JSX.Element {
                     type="button"
                     className="btn btn-sm"
                     disabled={Boolean(testing[site.key]) || Boolean(site.unsupported)}
-                    onClick={() => void test(site)}
+                    onClick={() => void testOneAndDisableInvalid(site)}
                   >
                     {testing[site.key] ? <span className="spin" /> : null} 测试
                   </button>

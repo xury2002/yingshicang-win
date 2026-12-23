@@ -15,7 +15,7 @@ import { getParsed, listSources } from './sources'
  * type 字段只能当提示，实际以内容判断（配置写错了也能用）。
  */
 
-interface RawChannel {
+export interface RawChannel {
   name: string
   url: string
   group: string
@@ -26,11 +26,7 @@ interface RawChannel {
 const ADDRESS_RE = /^(https?|rtmp|rtsp|rtp|udp|file|huya|douyin):\/\//i
 
 /**
- * 分组名归一。
- *
- * 公开源里的分组名带装修符，同一类内容在不同源里写法不一样：
- * 「•游戏「赛事」」去掉符号后是「游戏赛事」，跟本地内置的「游戏赛事」要落到同一组，
- * 否则用户会看到两个意思一样的分组。
+ * 分组名归一：去除不同用户清单中常见的装饰符，合并含义相同的分组名称。
  */
 function stripDecorator(raw: string): string {
   return raw
@@ -194,25 +190,26 @@ export function collectLiveSources(parsed: ParsedConfig[]): Array<{ name: string
   return out
 }
 
-/**
- * 内置的自定义频道。
- *
- * 这些不是任何 IPTV 订阅能提供的东西 —— 它们是某个主播的房间，地址要现解析
- * （见 streamResolve.ts）。写死在代码里，跟着应用走：换订阅、跑自检清空配置源都不会把它们弄丢。
- *
- * 分组名「游戏赛事」会被 normalizeGroup 的别名规则并到公开源的「•游戏「赛事」」里。
- */
-export const BUILTIN_LIVE = `游戏赛事,#genre#
-danking直播,huya://10188
-`
-
-/** 内置频道始终算一个直播源 */
-const BUILTIN_SOURCE = { name: '内置自定义频道', url: 'builtin://custom' }
-
 let cache: { at: number; result: LiveResult } | null = null
 const TTL = 10 * 60 * 1000
 /** 换一次配置源就 +1，用来认出「还在飞的那次加载」属于上一套源 */
 let generation = 0
+
+/**
+ * 动态直播订阅的频道来源，由主进程启动时注入。
+ * 这里不直接 import 订阅服务：订阅服务要复用本文件的 m3u/txt 解析器，
+ * 反向 import 会成环。注入后订阅刷新成功也能顺手作废这份缓存。
+ */
+export interface SubscriptionSnapshot {
+  channels: Array<RawChannel & { source: string }>
+  sources: LiveSourceStat[]
+}
+let subscriptionProvider: (() => Promise<SubscriptionSnapshot>) | null = null
+
+export function setSubscriptionProvider(fn: (() => Promise<SubscriptionSnapshot>) | null): void {
+  subscriptionProvider = fn
+  cache = null
+}
 
 export function clearLiveCache(): void {
   cache = null
@@ -238,10 +235,16 @@ export async function loadLive(force = false): Promise<LiveResult> {
   const stats: LiveSourceStat[] = []
   const all: Array<RawChannel & { source: string }> = []
 
-  // 内置频道先塞进去，这样即使一个配置源都没有，电视直播页也不是空的
-  const builtin = parseLiveContent(BUILTIN_LIVE)
-  for (const ch of builtin) all.push({ ...ch, source: BUILTIN_SOURCE.name })
-  stats.push({ ...BUILTIN_SOURCE, channels: builtin.length })
+  // 用户自己添加的动态直播订阅（软件不内置任何源）
+  if (subscriptionProvider) {
+    try {
+      const snap = await subscriptionProvider()
+      for (const ch of snap.channels) all.push(ch)
+      stats.push(...snap.sources)
+    } catch (err) {
+      console.warn('[live] 读取动态订阅频道失败', err)
+    }
+  }
 
   await Promise.all(
     sources.map(async (source) => {

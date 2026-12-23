@@ -1,5 +1,5 @@
 appId: com.yingshicang.win
-productName: 致敬影视仓
+productName: 影音盒子
 copyright: Copyright © 2026
 
 directories:
@@ -25,7 +25,7 @@ win:
       arch: [x64]
     - target: zip
       arch: [x64]
-  artifactName: YingshiCang-${version}-${arch}.${ext}
+  artifactName: YingyinHezi-${version}-${arch}.${ext}
 
 nsis:
   oneClick: false
@@ -33,7 +33,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: 致敬影视仓
+  shortcutName: 影音盒子
   deleteAppDataOnUninstall: false
   include: build/installer.nsh
 

@@ -733,7 +733,7 @@
 /* ---------- 海报墙 ---------- */
 .poster-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--poster-min), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--home-poster-min, var(--poster-min)), 1fr));
   gap: var(--gap-l);
   margin-top: var(--gap-l);
 }
@@ -945,6 +945,122 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.home-source-picker-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.home-source-chip {
+  position: relative;
+  z-index: 0;
+  user-select: none;
+  -webkit-user-drag: none;
+  cursor: grab;
+  transition:
+    transform 180ms var(--ease-spring),
+    opacity 180ms var(--ease),
+    filter 180ms var(--ease),
+    box-shadow 180ms var(--ease),
+    color var(--dur) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease);
+}
+
+.home-source-chip.is-dragging {
+  z-index: 4;
+  cursor: grabbing;
+  box-shadow: var(--shadow-pop);
+  transition: transform 60ms linear, box-shadow 100ms var(--ease);
+}
+
+.home-source-chip.is-drop-armed {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft), var(--shadow-pop);
+}
+
+.home-source-chip.is-pin-armed {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-pop);
+}
+
+.home-source-chip.is-pinning {
+  z-index: 2;
+  color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-pop);
+  transform: translateY(-3px) scale(1.03);
+}
+
+.home-source-chip.is-disabling {
+  pointer-events: none;
+  opacity: 0;
+  filter: blur(2px);
+  transform: translate3d(0, 18px, 0) scale(0.84);
+}
+
+.home-source-disable-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-height: 0;
+  margin-top: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--text-3);
+  background: var(--bg-2);
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  transition:
+    max-height 240ms var(--ease-spring),
+    margin 240ms var(--ease-spring),
+    padding 220ms var(--ease-spring),
+    opacity 160ms var(--ease),
+    transform 220ms var(--ease-spring),
+    color var(--dur) var(--ease),
+    background var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+
+.home-source-disable-hint.is-visible {
+  max-height: 42px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-color: var(--border);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.home-source-disable-hint.is-armed {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+.home-source-disable-hint.is-pin-armed {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-source-chip,
+  .home-source-disable-hint {
+    transition-duration: 0.01ms !important;
+  }
 }
 
 .section > .poster-grid {
@@ -2151,4 +2267,91 @@
   padding: 0 8px;
   font-size: 12px;
   max-width: 360px;
+}
+
+/* ---------- 统一提升辅助信息、表单与卡片文字的可读性 ---------- */
+.toast,
+.boot-text,
+.section-more,
+.failed-sites summary,
+.detail-loading,
+.detail-pending,
+.page-actions-note {
+  font-size: 14px;
+}
+
+.milestone-title,
+.vod-card-title,
+.source-name,
+.continue-title,
+.player-side-title,
+.history-title {
+  font-size: 15px;
+}
+
+.milestone-code,
+.site-key,
+.chip-count,
+.settings-tab-count,
+.live-group-count,
+.live-channel-lines,
+.health {
+  font-size: 13px;
+}
+
+.milestone-desc,
+.setting-row-desc,
+.cat-meta,
+.vod-card-remarks,
+.source-sub,
+.source-go,
+.detail-crew,
+.detail-desc,
+.player-note,
+.player-side-label,
+.live-stage-msg-desc,
+.live-channels-head,
+.history-sub,
+.history-progress-text,
+.continue-sub {
+  font-size: 14px;
+}
+
+.chip,
+.settings-tab,
+.setting-row-title,
+.kv,
+.live-group,
+.live-channel,
+.episode {
+  font-size: 15px;
+}
+
+.kv-key,
+.detail-desc-toggle,
+.detail-alts-jump,
+.player-url-go {
+  font-size: 13px;
+}
+
+.cat-name,
+.detail-title-inline,
+.live-stage-name,
+.live-stage-msg-title,
+.modal-title {
+  font-size: 16px;
+}
+
+.ep-group-tab,
+.player-stage-note,
+.player-url {
+  font-size: 14px;
+}
+
+.ep-group-tabs-sm .ep-group-tab {
+  font-size: 12px;
+}
+
+.warehouse-select {
+  font-size: 14px;
 }

@@ -66,7 +66,7 @@ function FirstRun(): JSX.Element {
     <div className="page">
       <div className="first-run">
         <div className="first-run-logo">影</div>
-        <h1 className="first-run-title">欢迎使用致敬影视仓</h1>
+        <h1 className="first-run-title">欢迎使用影音盒子</h1>
         <p className="first-run-desc">
           不内置任何影视站点内容。添加配置源（支持单仓 / 多仓 / 猫源 jar 虫包）即可开始搜索与观看；如需播放 4K 网盘资源，可再前往「网盘」扫码登录。
         </p>

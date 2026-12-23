@@ -54,6 +54,7 @@ function cleanPic(pic: string): string {
 }
 
 export function tvboxItemToVod(raw: Record<string, any>, site: Site): Vod {
+  const hits = s(raw.vod_hits ?? raw.vod_hits_str ?? raw.hits)
   return {
     vod_id: s(raw.vod_id ?? raw.id),
     vod_name: s(raw.vod_name ?? raw.name),
@@ -65,6 +66,7 @@ export function tvboxItemToVod(raw: Record<string, any>, site: Site): Vod {
     vod_director: s(raw.vod_director ?? raw.director),
     type_name: s(raw.type_name ?? raw.typeName),
     vod_score: s(raw.vod_score ?? raw.score),
+    ...(hits ? { vod_hits: hits } : {}),
     siteKey: site.key,
     siteName: site.name,
     sourceId: site.sourceId

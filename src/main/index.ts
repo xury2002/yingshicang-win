@@ -23,8 +23,18 @@ import {
 } from './services/danmaku'
 import { browseCategory, clearCategoryCache, listCategories } from './services/category'
 import { clearHomeCache, listHomeSections } from './services/home'
-import { clearLiveCache, loadLive } from './services/live'
-import { searchNearbyLive } from './services/liveNearby'
+import { clearLiveCache, loadLive, setSubscriptionProvider } from './services/live'
+import {
+  addSubscription,
+  listSubscriptions,
+  refreshAllSubscriptions,
+  refreshSubscription,
+  removeSubscription,
+  startSubscriptionScheduler,
+  stopSubscriptionScheduler,
+  subscriptionSnapshot,
+  updateSubscription
+} from './services/liveSubscriptions'
 import { clearHealth, getHealth, probeLines } from './services/liveHealth'
 import { headersFor, resolveRoomUrl } from './services/streamResolve'
 import {
@@ -60,7 +70,7 @@ import { resolvePlayUrl } from './services/parse'
 import type { ResolveOptions } from './services/parse'
 import { cancelSearch, searchAll } from './services/search'
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from './services/settings'
-import { getSites, setSiteEnabled, setSitesEnabled, testSite } from './services/sites'
+import { buildSitesExportData, getSites, setSiteEnabled, setSitesEnabled, testSite } from './services/sites'
 import { addPreset, listPresets } from './services/presets'
 import {
   addSource,
@@ -122,6 +132,9 @@ redirectUserData()
 let mainWindow: BrowserWindow | null = null
 let startupUpdate: Promise<AvailableAppUpdate | null> | null = null
 
+// 动态直播订阅的频道并入直播池；订阅服务自己不反向依赖 live.ts，避免循环引用
+setSubscriptionProvider(() => subscriptionSnapshot())
+
 function windowBgColor(): string {
   return nativeTheme.shouldUseDarkColors ? '#111318' : '#ffffff'
 }
@@ -167,7 +180,7 @@ async function createWindow(): Promise<void> {
     minHeight: 700,
     show: false,
     // 任务栏悬停与窗口标题统一显示产品名
-    title: '致敬影视仓',
+    title: '影音盒子',
     // 根据当前主题设置启动底色，避免瞬间白屏/黑屏闪烁
     backgroundColor: windowBgColor(),
     autoHideMenuBar: true,
@@ -346,6 +359,19 @@ function registerIpc(): void {
     setSitesEnabled(keys, enabled)
   )
   ipcMain.handle(IPC.sitesTest, (_e, key: string) => testSite(key))
+  ipcMain.handle(IPC.sitesExportConfig, async () => {
+    if (!mainWindow) return { canceled: true, count: 0 }
+    const { payload, count } = await buildSitesExportData()
+    if (!count) throw new Error('当前没有可导出的已启用来源')
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: '导出视频源',
+      defaultPath: '影音盒子-整理后的视频源.json',
+      filters: [{ name: 'JSON 配置', extensions: ['json'] }]
+    })
+    if (result.canceled || !result.filePath) return { canceled: true, count: 0 }
+    await fsp.writeFile(result.filePath, JSON.stringify(payload, null, 2), 'utf8')
+    return { canceled: false, filePath: result.filePath, count }
+  })
 
   ipcMain.handle(
     IPC.searchRun,
@@ -371,15 +397,29 @@ function registerIpc(): void {
     browseCategory(bucket, sub, page)
   )
 
-  ipcMain.handle(
-    IPC.liveNearby,
-    (
-      _e,
-      provider: 'telecom' | 'unicom' | 'mobile',
-      provinceKey?: string,
-      sources?: string[]
-    ) => searchNearbyLive(provider, provinceKey || 'auto', Array.isArray(sources) ? sources : [])
-  )
+  // 动态直播订阅：只管理用户自己填写的 m3u / txt 地址，软件不内置任何源
+  ipcMain.handle(IPC.liveSubsList, () => listSubscriptions())
+  ipcMain.handle(IPC.liveSubsAdd, (_e, input) => addSubscription(input ?? {}))
+  ipcMain.handle(IPC.liveSubsUpdate, async (_e, id: string, patch) => {
+    const next = await updateSubscription(id, patch ?? {})
+    clearLiveCache()
+    return next
+  })
+  ipcMain.handle(IPC.liveSubsRemove, async (_e, id: string) => {
+    await removeSubscription(id)
+    clearLiveCache()
+  })
+  ipcMain.handle(IPC.liveSubsRefresh, async (_e, id: string) => {
+    const next = await refreshSubscription(id)
+    clearLiveCache()
+    return next
+  })
+  ipcMain.handle(IPC.liveSubsRefreshAll, async () => {
+    const list = await refreshAllSubscriptions(true)
+    clearLiveCache()
+    return list
+  })
+
   ipcMain.handle(IPC.liveLoad, (_e, force?: boolean) => loadLive(Boolean(force)))
   ipcMain.handle(IPC.liveResolve, (_e, url: string) => resolveRoomUrl(url))
   ipcMain.handle(IPC.liveHealth, () => getHealth())
@@ -517,6 +557,13 @@ void app.whenReady().then(async () => {
   registerIpc()
   await hydrate()
   await createWindow()
+  // 订阅刷新成功后作废直播缓存，界面下次 loadLive 就能看到新频道
+  startSubscriptionScheduler(() => {
+    clearLiveCache()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC.liveSubsChanged)
+    }
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow()
@@ -531,6 +578,7 @@ let quitCleaning = false
 app.on('before-quit', (e) => {
   if (!quitCleaning) {
     quitCleaning = true
+    stopSubscriptionScheduler()
     e.preventDefault()
     void Promise.race([
       cleanupAllOnQuit().catch(() => undefined),

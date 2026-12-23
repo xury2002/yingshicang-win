@@ -62,7 +62,7 @@ app.setAppPath(__dirname)
 app.setPath('userData', ${JSON.stringify(profile)})
 const fetchUpstream = globalThis.fetch
 globalThis.fetch = async (input, options) => {
-  if (input === 'https://api.github.com/repos/Guobamao/tvbox-desktop/releases/latest') {
+  if (input === 'https://api.github.com/repos/xury2002/yingshicang-win/releases/latest') {
     await appendFile(join(__dirname, 'github-release-requests.txt'), 'check\\n', 'utf8')
     const { status, body } = JSON.parse(await readFile(join(__dirname, 'github-release.json'), 'utf8'))
     return Response.json(body, { status })

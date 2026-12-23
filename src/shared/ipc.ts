@@ -30,6 +30,7 @@ export const IPC = {
   sitesSetEnabled: 'sites:set-enabled',
   sitesSetAllEnabled: 'sites:set-all-enabled',
   sitesTest: 'sites:test',
+  sitesExportConfig: 'sites:export-config',
 
   searchRun: 'search:run',
   searchCancel: 'search:cancel',
@@ -41,7 +42,13 @@ export const IPC = {
   categoryList: 'category:list',
   categoryBrowse: 'category:browse',
 
-  liveNearby: 'live:nearby',
+  liveSubsList: 'live-subs:list',
+  liveSubsAdd: 'live-subs:add',
+  liveSubsUpdate: 'live-subs:update',
+  liveSubsRemove: 'live-subs:remove',
+  liveSubsRefresh: 'live-subs:refresh',
+  liveSubsRefreshAll: 'live-subs:refresh-all',
+  liveSubsChanged: 'live-subs:changed',
   liveLoad: 'live:load',
   liveResolve: 'live:resolve',
   /** 读线路体检缓存 */

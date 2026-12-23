@@ -176,6 +176,7 @@ if (!isIsolatedPage(target)) throw new Error('自检页面或数据目录与独�
 if ((await evalJs('window.api.sources.list().then(sources => sources.length)')) !== 0) {
   throw new Error('独立实例中已存在配置源，已停止自检')
 }
+check('没有用户配置与订阅时不生成默认频道', await evalJs('window.api.live.load(true).then(r => r.total)'), 0)
 
 const startupRelease = JSON.parse(await readFile(join(runDir, 'github-release.json'), 'utf8')).body.tag_name
 const startupToastText = "document.querySelector('.toast-update .toast-text')?.textContent ?? ''"
@@ -184,7 +185,7 @@ check('启动时自动检查并提示新版本', await waitFor(startupToastText,
 await sleep(6200)
 check('更新提示超过普通 Toast 的显示时长后仍保留', await evalJs(startupToastText), startupMessage)
 await evalJs("document.querySelector('.toast-update button')?.click()")
-const startupReleaseUrl = `https://github.com/Guobamao/tvbox-desktop/releases/tag/${startupRelease}`
+const startupReleaseUrl = `https://github.com/xury2002/yingshicang-win/releases/tag/${startupRelease}`
 check('启动提示可以打开对应的发布页', await waitForExternalUrl(startupReleaseUrl), startupReleaseUrl)
 check('打开发布页后仍保留提示', await evalJs(startupToastText), startupMessage)
 await evalJs("document.querySelector('.toast-update [aria-label=\"关闭更新提示\"]')?.click()")
@@ -566,29 +567,24 @@ const liveInfo = await evalJs(
      groups: r.groups.map((g) => g.name),
      total: r.total,
      merged: r.groups.reduce((n, g) => n + g.channels.length, 0),
-     room: (r.groups.find((g) => g.name === '游戏赛事')?.channels ?? []).map((c) => ({
-       name: c.name,
-       url: c.urls[0]?.url
-     })),
      sources: r.sources.map((s) => ({ name: s.name, channels: s.channels, error: s.error ?? null }))
    }))`
 )
 const live = JSON.parse(liveInfo)
 const liveByName = Object.fromEntries(live.sources.map((s) => [s.name, s.channels]))
-// 桩里：txt 源 4 条（央视频道 2 + 自检卫视 2）、m3u 源 3 条（自检卫视 + 自检纪录 + 自检停播台），
-// 合并后 6 个不同频道。另外主进程永远会塞一路内置频道（danking直播），所以总数都比桩多 1。
-check('内置自定义频道始终在，且只有 1 条', liveByName['内置自定义频道'], 1)
+// 本地桩清单：txt 4 条、m3u 3 条；去重后为 6 个频道，共 7 条用户清单线路。
 check(
-  '两个桩直播源都拉到了频道',
+  '频道仅来自两个用户自填清单',
+  live.sources.map((s) => s.name),
+  ['自检直播源（txt）', '自检直播源（m3u）']
+)
+check(
+  '两个桩直播清单都解析出频道',
   [liveByName['自检直播源（txt）'], liveByName['自检直播源（m3u）']],
   [4, 3]
 )
-check('跨源合并成 6 个频道（原始 8 条）', [live.merged, live.total], [6, 8])
-check('归并出 5 个分组（含内置频道带来的游戏赛事）', live.groups, (v) => {
-  const names = String(v).split(',')
-  return names.length === 5 && names.includes('游戏赛事')
-})
-check('内置的房间频道用 huya:// 写法', live.room, [{ name: 'danking直播', url: 'huya://10188' }])
+check('跨清单合并成 6 个频道（原始 7 条）', [live.merged, live.total], [6, 7])
+check('归并出 4 个清单分组', live.groups, (v) => String(v).split(',').length === 4)
 check(
   '分组名里的装饰符已被清掉',
   live.groups.filter((n) => /[•·「」【】]/.test(n)),
@@ -602,17 +598,17 @@ check(
 
 await goto('#/live', '电视直播')
 check(
-  '直播页副标题报出分组与频道数',
+  '直播页副标题展示来源说明与频道数',
   await evalJs("document.querySelector('.page-sub')?.textContent ?? ''"),
-  (v) => /5 个分组/.test(String(v)) && /6 个频道/.test(String(v))
+  (v) => /已添加清单聚合/.test(String(v)) && /共 6 个频道/.test(String(v))
 )
-check('左侧列出全部 5 个分组', await evalJs("document.querySelectorAll('.live-group').length"), 5)
+check('左侧列出全部频道及 3 个分类', await evalJs("document.querySelectorAll('.live-group').length"), 4)
 // 默认落在频道最多的分组（央视频道，2 个频道）
 check('默认分组列出它的频道', await evalJs("document.querySelectorAll('.live-channel').length"), 2)
 
-await evalJs("[...document.querySelectorAll('.live-group')].find((b) => b.textContent.includes('自检卫视')).click()")
+await evalJs("[...document.querySelectorAll('.live-group')].find((b) => b.textContent.includes('地方卫视')).click()")
 const multi = await waitFor("document.querySelectorAll('.live-channel').length", (v) => v >= 1)
-check('切到自检卫视分组只剩 1 个频道', multi, 1)
+check('切到地方卫视分类只剩 1 个频道', multi, 1)
 check(
   '同名频道跨源合并成 2 条线路',
   await evalJs("document.querySelector('.live-channel-lines')?.textContent ?? ''"),
@@ -969,7 +965,7 @@ check('检查更新按数字比较版本并显示较新的发布版', await chec
 }, foundUpdate), foundUpdate)
 
 await evalJs(`${viewReleaseButton}?.click()`)
-const newReleaseUrl = `https://github.com/Guobamao/tvbox-desktop/releases/tag/v${nextVersion}`
+const newReleaseUrl = `https://github.com/xury2002/yingshicang-win/releases/tag/v${nextVersion}`
 check('查看发布页通过系统浏览器打开该项目的 GitHub 发布详情',
   await waitForExternalUrl(newReleaseUrl), newReleaseUrl)
 

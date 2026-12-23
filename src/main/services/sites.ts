@@ -13,12 +13,15 @@ export interface SiteOverride {
   enabled?: boolean
   order?: number
   health?: number
+  healthEmpty?: boolean
   header?: Record<string, string>
   timeout?: number
   name?: string
 }
 
 type OverrideMap = Record<string, SiteOverride>
+
+const HOME_SOURCE_TYPES = new Set<Site['type']>([3, 4, 'netdisk_spider', 'js_spider', 't4', 'csp_jar'])
 
 async function readOverrides(): Promise<OverrideMap> {
   const data = await readStore<OverrideMap>(NAME, {})
@@ -54,6 +57,7 @@ export async function getSites(): Promise<Site[]> {
         if (ov.timeout) merged.timeout = ov.timeout
         if (ov.header) merged.header = { ...merged.header, ...ov.header }
         if (ov.health !== undefined) merged.health = ov.health
+        if (ov.healthEmpty !== undefined) merged.healthEmpty = ov.healthEmpty
       }
       if (merged.sites?.length) {
         merged.activeSite = getActiveSiteDomain(merged)
@@ -63,12 +67,47 @@ export async function getSites(): Promise<Site[]> {
   }
 
   out.sort((a, b) => {
-    const oa = overrides[a.key]?.order ?? Number.MAX_SAFE_INTEGER
-    const ob = overrides[b.key]?.order ?? Number.MAX_SAFE_INTEGER
+    const oa = overrides[a.key]?.order ?? a.order ?? Number.MAX_SAFE_INTEGER
+    const ob = overrides[b.key]?.order ?? b.order ?? Number.MAX_SAFE_INTEGER
     if (oa !== ob) return oa - ob
     return a.name.localeCompare(b.name, 'zh-Hans-CN')
   })
   return out
+}
+
+export async function buildSitesExportData(): Promise<{ payload: Record<string, unknown>; count: number }> {
+  const settings = await getSettings()
+  const rank = new Map((settings.homeSiteOrder ?? []).map((key, index) => [key, index]))
+  const sites = (await getSites())
+    .filter((site) => site.enabled && !site.unsupported && HOME_SOURCE_TYPES.has(site.type))
+    .sort((a, b) => (rank.get(a.key) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.key) ?? Number.MAX_SAFE_INTEGER))
+
+  const payload = {
+    format: 'tvbox-desktop/1',
+    name: '影音盒子来源配置',
+    notice: '已按首页来源列表顺序导出。',
+    sites: sites.map((site, order) => ({
+      key: site.key,
+      name: site.name,
+      type: site.type,
+      api: site.api,
+      ext: site.ext,
+      jar: site.spiderJar ?? site.jar,
+      searchable: site.searchable ? 1 : 0,
+      quickSearch: site.quickSearch ? 1 : 0,
+      filterable: site.filterable ? 1 : 0,
+      playerType: site.playerType,
+      categories: site.categories,
+      style: site.style,
+      header: site.header,
+      timeout: site.timeout,
+      rules: site.rules,
+      enabled: site.enabled,
+      order
+    }))
+  }
+
+  return { payload, count: sites.length }
 }
 
 export async function getSite(key: string): Promise<Site | undefined> {
@@ -107,12 +146,25 @@ export async function resolveHeader(site: Site, url: string): Promise<Record<str
   }
 }
 
+function hasZeroItemList(message: string): boolean {
+  return /\b0\s*条片单/.test(message)
+}
+
+async function recordTestResult(key: string, result: TestResult): Promise<TestResult> {
+  await saveHealth(key, result.ok ? result.ms : -1, hasZeroItemList(result.message))
+  return result
+}
+
 /** 连通性测试：发一次最小请求，能解析出结果就算通 */
 export async function testSite(key: string): Promise<TestResult> {
   const site = await getSite(key)
   if (!site) return { ok: false, ms: 0, message: '站点不存在' }
-  if (site.unsupported) return { ok: false, ms: 0, message: site.unsupported }
-  if (!site.api && !site.sites?.length) return { ok: false, ms: 0, message: '站点未配置接口地址' }
+  if (site.unsupported) {
+    return recordTestResult(key, { ok: false, ms: 0, message: site.unsupported })
+  }
+  if (!site.api && !site.sites?.length) {
+    return recordTestResult(key, { ok: false, ms: 0, message: '站点未配置接口地址' })
+  }
 
   const settings = await getSettings()
   const timeout = site.timeout ?? settings.timeout
@@ -121,8 +173,7 @@ export async function testSite(key: string): Promise<TestResult> {
   try {
     if (isSpiderSite(site)) {
       const res = await spiderTest(site)
-      await saveHealth(key, res.ok ? res.ms : -1)
-      return res
+      return recordTestResult(key, res)
     }
 
     if (site.type === 3 || site.type === 4) {
@@ -131,14 +182,24 @@ export async function testSite(key: string): Promise<TestResult> {
       const text = await fetchText(url, { header, timeout })
       const payload = JSON.parse(text.replace(/^\uFEFF/, '').trim())
       if (!isCmsOk(payload)) {
-        return { ok: false, ms: Date.now() - start, message: `接口返回异常：${(payload as any).msg ?? 'code 非成功'}` }
+        return recordTestResult(key, {
+          ok: false,
+          ms: Date.now() - start,
+          message: `接口返回异常：${(payload as any).msg ?? 'code 非成功'}`
+        })
       }
       const list = (payload as any).list
       const count = Array.isArray(list) ? list.length : 0
-      if (!count) return { ok: false, ms: Date.now() - start, message: '接口连通但未返回数据' }
+      if (!count) {
+        return recordTestResult(key, { ok: false, ms: Date.now() - start, message: '接口连通但未返回数据' })
+      }
       const sample = String((list[0] as any)?.vod_name ?? '')
-      await saveHealth(key, Date.now() - start)
-      return { ok: true, ms: Date.now() - start, message: `正常，返回 ${count} 条`, sample }
+      return recordTestResult(key, {
+        ok: true,
+        ms: Date.now() - start,
+        message: `正常，返回 ${count} 条`,
+        sample
+      })
     }
 
     if (site.type === 1) {
@@ -148,37 +209,60 @@ export async function testSite(key: string): Promise<TestResult> {
       const template = (site.rules?.search || site.api).trim()
       const target = template.replace(/\{(wd|kw|key|keyword)\}/gi, encodeURIComponent('测试'))
       if (!/^https?:\/\//i.test(target)) {
-        return { ok: false, ms: 0, message: '网页规则站需要一个 http(s) 地址，当前地址不可请求' }
+        return recordTestResult(key, {
+          ok: false,
+          ms: 0,
+          message: '网页规则站需要一个 http(s) 地址，当前地址不可请求'
+        })
       }
       const header = await resolveHeader(site, target)
       const text = await fetchText(target, { header, timeout })
       const len = text.length
-      if (len < 50) return { ok: false, ms: Date.now() - start, message: '页面内容过短，可能被拦截' }
+      if (len < 50) {
+        return recordTestResult(key, {
+          ok: false,
+          ms: Date.now() - start,
+          message: '页面内容过短，可能被拦截'
+        })
+      }
       if (selector) {
         const count = cheerio.load(text)(selector).length
         if (!count) {
-          return {
+          return recordTestResult(key, {
             ok: false,
             ms: Date.now() - start,
             message: `页面可访问，但列表选择器「${selector}」没有匹配到节点，规则可能已失效`
-          }
+          })
         }
-        await saveHealth(key, Date.now() - start)
-        return { ok: true, ms: Date.now() - start, message: `正常，匹配到 ${count} 个列表节点` }
+        return recordTestResult(key, {
+          ok: true,
+          ms: Date.now() - start,
+          message: `正常，匹配到 ${count} 个列表节点`
+        })
       }
-      await saveHealth(key, Date.now() - start)
-      return { ok: true, ms: Date.now() - start, message: `正常，页面 ${len} 字节` }
+      return recordTestResult(key, {
+        ok: true,
+        ms: Date.now() - start,
+        message: `正常，页面 ${len} 字节`
+      })
     }
 
-    return { ok: false, ms: 0, message: site.unsupported ?? '该类型暂不支持测试' }
+    return recordTestResult(key, {
+      ok: false,
+      ms: 0,
+      message: site.unsupported ?? '该类型暂不支持测试'
+    })
   } catch (err) {
-    await saveHealth(key, -1)
-    return { ok: false, ms: Date.now() - start, message: (err as Error).message }
+    return recordTestResult(key, {
+      ok: false,
+      ms: Date.now() - start,
+      message: (err as Error).message
+    })
   }
 }
 
-async function saveHealth(key: string, ms: number): Promise<void> {
+async function saveHealth(key: string, ms: number, empty: boolean): Promise<void> {
   const map = await readOverrides()
-  map[key] = { ...(map[key] ?? {}), health: ms }
+  map[key] = { ...(map[key] ?? {}), health: ms, healthEmpty: empty }
   await writeOverrides(map)
 }

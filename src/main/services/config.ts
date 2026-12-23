@@ -365,6 +365,7 @@ export function normalizeSite(input: unknown, ctx: SiteNormalizeContext): Site |
     sourceId: ctx.sourceId,
     sourceName: ctx.sourceName,
     enabled: flag(raw.enabled, true),
+    order: raw.order !== undefined && Number.isFinite(Number(raw.order)) ? Number(raw.order) : undefined,
     rules,
     spiderTemplate,
     spiderJar: type === 'csp_jar' ? ownJar || ctx.spiderJar : undefined,
@@ -535,7 +536,7 @@ export interface LoadedSourceConfig {
 }
 
 /**
- * 识别 TVBox / 影视仓的「多仓」清单：{"urls":[{"name":"...","url":"..."}]}。
+ * 识别 TVBox / 影音盒子兼容的「多仓」清单：{"urls":[{"name":"...","url":"..."}]}。
  * 普通单仓配置也有 sites 字段，所以只有「有 urls 且没有 sites」才当作多仓。
  */
 export function extractWarehouses(
@@ -567,30 +568,6 @@ export function extractWarehouses(
   }
   return out.length ? out : null
 }
-
-/**
- * 少数老牌订阅域名会迁移或失效。这里只做「地址迁移」，不内置任何影视内容：
- * 用户仍填原来的地址，客户端在同步时自动依次尝试已知可用镜像。
- */
-const SOURCE_ALIASES: Array<{ match: RegExp; urls: string[] }> = [
-  {
-    match: /摸鱼|y456y/i,
-    urls: [
-      'http://www.y456y.com/',
-      'http://我不是.摸鱼儿.top/',
-      'http://摸鱼儿.cc/'
-    ]
-  },
-  {
-    match: /饭太硬|fty/i,
-    urls: [
-      'http://www.饭太硬.com/tv/',
-      'http://饭太硬.top/tv',
-      'http://www.饭太硬.cc/tv',
-      'https://tv.tongjq.site/config'
-    ]
-  }
-]
 
 /** 单次拉取并解析配置，错误信息保留内容类型，避免只报 JSON.parse 的晦涩提示 */
 async function fetchConfigCandidate(url: string, ua: string, timeout: number): Promise<unknown> {
@@ -646,27 +623,15 @@ async function fetchConfigJson(
     return JSON.parse(text.replace(/^\uFEFF/, ''))
   }
 
-  // 同一地址先按 TVBox 生态惯例用 okhttp UA 试，再退回浏览器 UA。
-  // 老域名失效时自动尝试已知迁移地址，避免用户重复手动改订阅。
-  const candidates: string[] = []
-  const push = (value: string): void => {
-    const normalized = normalizeFetchUrl(value)
-    if (normalized && !candidates.includes(normalized)) candidates.push(normalized)
-  }
-  push(url)
-  for (const alias of SOURCE_ALIASES) {
-    if (alias.match.test(url)) alias.urls.forEach(push)
-  }
-
+  // 仅请求用户明确填写的地址；按 TVBox 生态惯例尝试 okhttp UA 与浏览器 UA。
+  const candidate = normalizeFetchUrl(url)
   const eachTimeout = Math.max(5, Math.min(timeout, 8))
   let lastError = '未知错误'
-  for (const candidate of candidates) {
-    for (const ua of ['okhttp/3.15', DEFAULT_UA]) {
-      try {
-        return await fetchConfigCandidate(candidate, ua, eachTimeout)
-      } catch (err) {
-        lastError = (err as Error).message
-      }
+  for (const ua of ['okhttp/3.15', DEFAULT_UA]) {
+    try {
+      return await fetchConfigCandidate(candidate, ua, eachTimeout)
+    } catch (err) {
+      lastError = (err as Error).message
     }
   }
   throw new Error(`配置源获取失败：${lastError}`)

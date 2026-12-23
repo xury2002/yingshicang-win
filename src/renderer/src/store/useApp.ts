@@ -145,10 +145,7 @@ function writeSearchHistory(list: string[]): void {
 const staleCatalog = () => ({
   categories: [],
   categoriesLoading: false,
-  browse: emptyBrowse(),
-  /** 换了配置源 / 改了启用开关，首页内容位也得重拉（主进程那边缓存也清了） */
-  home: [] as HomeSection[],
-  homeLoaded: false
+  browse: emptyBrowse()
 })
 
 /** 同 searchRunId：连点两个分类时，先发起的那一批要闭嘴 */
@@ -884,6 +881,9 @@ export const useApp = create<AppState>((set, get) => ({
 
   async loadHome(force = false) {
     if (get().homeLoading) return
+    // 首页在本次应用会话中只自动读取一次；返回首页或站点目录失效时复用已展示内容，
+    // 只有首页的「刷新」按钮和切换首页来源会强制发起新的网络请求。
+    if (!force && get().homeLoaded) return
     set({ homeLoading: true })
     try {
       const home = await window.api.home.sections(force)

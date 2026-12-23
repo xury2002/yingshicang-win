@@ -42,8 +42,12 @@ export interface Site {
   sourceName: string
   /** 本地启用开关（覆盖配置里的默认值） */
   enabled: boolean
+  /** 可选展示顺序，数字越小越靠前；用于导出后保留用户整理顺序 */
+  order?: number
   /** 最近一次连通性测试延迟(ms)，-1 表示失败，undefined 表示未测 */
   health?: number
+  /** 最近一次测试是否解析到 0 条片单，用于快速筛选空站点 */
+  healthEmpty?: boolean
   /** 不支持的原因，有值则桌面端会跳过该站点 */
   unsupported?: string
   /** 手写配置的网页解析规则 */
@@ -241,6 +245,8 @@ export interface Vod {
   vod_director: string
   type_name: string
   vod_score: string
+  /** 来源提供的人气/播放量指标，用于列表排序 */
+  vod_hits?: string
   siteKey: string
   siteName: string
   sourceId: string
@@ -311,31 +317,6 @@ export interface LiveGroupEntry {
   channels: LiveChannelEntry[]
 }
 
-/** 按 IP 定位搜索周边电信 / 联通 / 移动公开直播链接 */
-export type LiveNearbyProvider = 'telecom' | 'unicom' | 'mobile'
-
-export interface LiveNearbyChannel {
-  name: string
-  group: string
-  url: string
-  source: string
-}
-
-export interface LiveNearbyResult {
-  location: string
-  /** 定位到的省份中文名 */
-  province: string
-  /** 实际使用的省份拼音目录，如 guangdong；public 表示全国公开清单 */
-  provinceKey: string
-  /** IP 自动识别到的运营商 */
-  detectedProvider: LiveNearbyProvider | null
-  provider: LiveNearbyProvider
-  channels: LiveNearbyChannel[]
-  scannedSources: number
-  sourceLabel: string
-  error?: string
-}
-
 export interface LiveSourceStat {
   name: string
   url: string
@@ -351,11 +332,45 @@ export interface LiveResult {
 }
 
 /**
+ * 动态直播订阅：仅保存用户自行填写的 m3u / txt 地址。
+ * 主进程按 refreshMinutes 定时读取并缓存，频道并入直播频道池。
+ */
+export interface LiveSubscription {
+  id: string
+  name: string
+  url: string
+  enabled: boolean
+  /** 自动刷新间隔（分钟），默认 60 */
+  refreshMinutes: number
+  /** 上次成功刷新时间戳 */
+  lastAt?: number
+  /** 上次尝试刷新时间戳，用于错误后按设定间隔重试 */
+  lastAttemptAt?: number
+  /** 上次刷新解析出的频道数 */
+  channelCount?: number
+  /** 上次刷新错误 */
+  error?: string
+}
+
+/**
  * 一条直播线路的体检结果。
  *
- * 公开 IPTV 源里死链很多，所以界面上要能区分「确定能拉起来」和「没试过」：
+ * 用户清单中的线路可能失效，所以界面上要能区分「确定能拉起来」和「没试过」：
  * 没试过的线路照常显示，确定拉不起来的排到最后、默认藏起来。
  */
+/** 直播线路体检失败原因分类，供界面显示与自动过滤 */
+export type LiveHealthReason =
+  | 'local' // 127.0.0.1 / localhost 等本机地址，Windows 上没有对应服务
+  | 'intranet' // 内网 / 运营商专网地址，公网无法直连
+  | 'timeout' // 连接或读取超时
+  | 'reset' // 连接被重置（源站失效或被拦截）
+  | 'cert' // 证书过期 / TLS 握手失败
+  | 'http' // HTTP 4xx / 5xx
+  | 'notm3u8' // 返回的不是 m3u8
+  | 'empty' // 播放列表里没有地址
+  | 'segment' // 清单能打开但分片拉不到（防盗链 / 分片死链）
+  | 'network' // 其它网络错误
+
 export interface LiveHealth {
   ok: boolean
   /** 探测耗时（毫秒） */
@@ -368,13 +383,18 @@ export interface LiveHealth {
   bandwidth?: number
   /** 失败原因，例如 `HTTP 404` / `超时（6s）` */
   error?: string
+  /** 失败原因分类 */
+  reason?: LiveHealthReason
+  /** 实际探测到第几层：1=清单 2=子清单/变体 3=分片；3 才算真正可播 */
+  level?: 1 | 2 | 3
+  /** 最终确认可播的分片 Content-Type */
+  contentType?: string
 }
 
 /**
  * 房间号频道的播放信息。
  *
- * 虎牙/抖音的 m3u8 地址带防盗链参数（wsSecret/wsTime、ttwid），几小时就过期，
- * 所以直播源里只写 `huya://10188` 这种房间号，真正地址等点时再换。
+ * 虎牙/抖音房间号会在用户清单中作为地址标识；应用播放时再请求对应平台的临时播放地址。
  * referer 是必须的：两个平台都校验 Referer，缺了直接 403。
  */
 export interface LiveResolved {
@@ -496,6 +516,12 @@ export interface AppSettings {
   sidebarCollapsed: boolean
   /** 首页内容位自定义站点 key 列表，空数组表示跟随配置默认 */
   homeSites: string[]
+  /** 首页来源选择列表的用户自定义顺序 */
+  homeSiteOrder: string[]
+  /** 首页海报卡片尺寸 */
+  homePosterSize: 'small' | 'medium' | 'large'
+  /** 首页内容展示方式：海报墙或紧凑列表 */
+  homeDisplayMode: 'poster' | 'list'
   externalPlayer: ExternalPlayerConfig
   window: { width: number; height: number }
   /** 网盘缓存与 4K 播放策略 */

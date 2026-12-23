@@ -1,177 +1,45 @@
-# 致敬影视仓（yingshicang-win）
+# 影音盒子
 
-[![Version](https://img.shields.io/badge/version-v1.0.8-2fa8ff)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.0.9-2fa8ff)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-16A34A)](LICENSE)
 
-Windows 桌面端影视仓风格聚合播放器。基于 TVBox 配置生态，支持单仓 / 多仓订阅、`csp_*` 虫包 jar、原生网盘蜘蛛、4K 网盘原画直连、聚合搜索、弹幕、直播与线路体检。
+Windows 桌面播放器外壳，提供简洁的播放界面、常用控制、个人设置与本地数据管理。
 
-> **本版本不内置任何影视站点内容**。首次启动后请自行导入订阅地址或本地 JSON。
+> 本项目不附带、不收集、不托管、不发布任何音视频、播放地址、频道、清单或媒体数据库。请用户自行选择并使用合法内容。
 
-![首页](shots-ysc/01-home.png)
+## 功能概览
 
----
-
-## 核心能力
-
-- **Apple 设计语言界面**
-  - 深空灰中性配色、系统蓝强调色、多层毛玻璃（backdrop-filter）、圆角海报墙、spring 动效与卡片错峰入场。
-  - macOS 风格悬浮 Dock：自动隐藏（边缘唤出）、鼠标悬停放大镜效果、可拖动切换顶部 / 底部并记忆位置。
-  - 顶部已去掉实时时间；任务栏与窗口标题统一显示「致敬影视仓」。
-- **TVBox 配置源**
-  - 标准单仓 JSON、多仓清单 `{"urls":[{"name":"...","url":"..."}]}`、本地 JSON 文件。
-  - 自动剥离 `spider` 字段的 `;md5;...` 后缀，兼容 `okhttp/3.15` UA 反爬配置源。
-  - 多仓子仓切换、站点启用/停用、同步失败详情与缓存恢复。
-- **csp 虫包 / 网盘 4K**
-  - 通过 JVM companion sidecar 运行 `csp_*` jar / dex 蜘蛛，把 TVBox 返回转换为本地站点模型。
-  - 夸克 / UC / 阿里 / 百度扫码或凭证登录，按需转存 + 本地 HTTP 代理透传 Range，优先 4K 原画。
-  - 随包携带 FishGuard 原生库缓存，解决全新安装后虫包站点「站点组件尚未就绪」。
-- **播放体验**
-  - ArtPlayer + hls.js，聚合搜索、详情页选集、断点续播、弹幕、广告过滤、外部播放器。
-  - 可选显示分辨率与估算码率；空格播放/暂停，回车全屏/恢复。
-- **周边运营商直播**
-  - IP 自动定位省份与运营商，优先从 `CHINA-IPTV` 的 `Unicast/{省拼音}/{telecom|unicom|mobile}.txt` 拉取分省单播清单。
-  - 支持手动选择省份 / 全国公开清单 / 自定义 m3u、txt 清单；死链自动体检并隐藏。
-- **升级通道**
-  - 设置 → 关于可检查 GitHub Releases 更新，默认仓库 `xury2002/yingshicang-win`，可改成自己的 fork。
-
----
-
-## 界面预览
-
-| 首页 | 搜索 |
-| --- | --- |
-| ![首页](shots-ysc/01-home.png) | ![搜索](shots-ysc/02-search.png) |
-
-| 详情 | 设置 |
-| --- | --- |
-| ![详情](shots-ysc/03-detail.png) | ![设置](shots-ysc/04-settings.png) |
-
-| 线路 |
-| --- |
-| ![线路](shots-ysc/05-sites.png) |
-
----
+- **桌面界面**：清晰的导航与页面布局，支持浅色/深色外观和常用窗口操作。
+- **播放控制**：提供播放、暂停、进度调整、全屏及外部播放器等通用操作。
+- **个人数据**：管理应用偏好、收藏与观看记录；数据保存在本地。
+- **交互体验**：提供键盘快捷操作、列表状态管理与流畅的界面动效。
+- **更新维护**：支持查看版本信息与应用更新。
 
 ## 下载与安装
 
-从 Releases 下载：
+前往 [GitHub Releases](https://github.com/xury2002/yingshicang-win/releases) 下载最新版本：
 
 | 文件 | 说明 |
 | --- | --- |
-| `YingshiCang-1.0.8-x64.exe` | NSIS 安装版，自动创建桌面与开始菜单快捷方式 |
-| `YingshiCang-1.0.8-x64.zip` | 免安装便携版，解压后运行 `致敬影视仓.exe` |
+| `YingyinHezi-1.0.9-x64.exe` | Windows x64 安装版 |
+| `YingyinHezi-1.0.9-x64.zip` | Windows x64 便携版 |
 
-> 应用未购买代码签名证书，首次运行若触发 Windows SmartScreen，请选择「更多信息」→「仍要运行」。请避免安装到 `C:\Program Files` 等只读目录，否则同级 `data/` 无法写入。
+安装版可按向导选择安装位置；便携版解压后运行应用程序即可。首次运行如遇 Windows SmartScreen 提示，请按系统提示确认是否继续。
 
-### 首次使用
+## 开发构建
 
-1. 进入 **设置 → 配置源**，添加自己的 TVBox 订阅地址或本地 JSON。
-2. 如需播放网盘 4K 资源，进入 **网盘** 扫码登录夸克 / UC / 阿里 / 百度账号。
-3. 回到首页搜索片名，或在 **直播** 页搜索本地电信 / 联通 / 移动直播。
-
----
-
-## 源码构建
-
-需要 Node.js 22.12+ 与 npm。
+需要 Node.js 22.12+ 与 npm。在 Windows 环境中运行：
 
 ```bash
-npm install
+npm ci
 npm run typecheck
 npm run build:win
 ```
 
-国内网络可设置镜像：
+构建产物输出到 `release/`。应用使用 Electron、React、ArtPlayer、hls.js 与 Zustand 等开源组件。
 
-```powershell
-$env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
-$env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"
-npm install
-npm run build:win
-```
+## 许可
 
-> 源码仓库已包含 `resources/companion/` 运行时二进制（JRE、companion jar、FishGuard `.so`），可直接从源码构建；较大文件也被 GitHub 标为超过 50 MB 推荐限制，如需瘦身可改用 Git LFS 或仅从 Releases 获取安装包。
+本项目采用 MIT License。第三方依赖遵循各自的许可条款。
 
----
-
-## 配置格式
-
-支持标准 TVBox 订阅与多仓清单。示例：
-
-```json
-{
-  "spider": "http://example.com/spider.jar;md5;abc123",
-  "sites": [
-    {
-      "key": "example_cms",
-      "name": "示例直连站",
-      "type": "cms",
-      "api": "https://example.com/api.php/provide/vod",
-      "searchable": 1
-    },
-    {
-      "key": "netdisk_example",
-      "name": "示例网盘站",
-      "type": "netdisk_spider",
-      "api": "csp_Example",
-      "searchable": 1
-    }
-  ],
-  "lives": [{ "name": "直播源", "url": "https://example.com/live.txt" }]
-}
-```
-
-### 支持的站点类型
-
-| `type` | 说明 |
-| --- | --- |
-| `cms` / `api` / `3` / `4` | 苹果 CMS 采集接口 |
-| `html` / `1` | CSS 选择器网页规则 |
-| `netdisk_spider` | 原生网盘蜘蛛模板（由配置源提供的模板名） |
-| `csp_jar` | 由未识别 `csp_*` 自动映射，经 JVM companion 调用 |
-| `js_spider` | `data/spiders/*.js` 外置 JS 规则 |
-| `t4` | 远程 T4 HTTP 蜘蛛协议 |
-
----
-
-## 数据目录
-
-便携模式下所有用户数据保存在程序同级 `data/`：
-
-```text
-data/
-  settings.json          应用设置、升级通道、播放信息开关
-  sources.json           配置源
-  sites.json             站点启用状态
-  netdisk.json           网盘凭证（本地保存，切勿泄露）
-  history.json           观看历史
-  favorites.json         收藏
-  live-health.json       直播线路体检缓存
-  companion/             JVM companion 工作目录与原生库缓存
-  spiders/               外置 JS 规则
-  session/               Chromium 缓存
-```
-
----
-
-## 已知限制
-
-- 部分 `csp_*` 虫包依赖加固 so 与特定 JRE，仅随包提供已验证的 Windows x64 运行时。
-- 直播源质量取决于第三方清单，自动定位失败时请手动选择省份或使用自定义源。
-- 网盘 4K 播放需要登录用户自己的网盘账号，并按网盘规则进行按需转存。
-- 本项目不包含、不托管、不分发任何影视或直播内容。
-
----
-
-## 致谢
-
-- [Guobamao/tvbox-desktop](https://github.com/Guobamao/tvbox-desktop)：本项目基础工程来源。
-- [qfw66/xiugou-tv](https://github.com/qfw66/xiugou-tv)：JVM companion sidecar 方案来源。
-- [xisohi/CHINA-IPTV](https://github.com/xisohi/CHINA-IPTV)：分省运营商直播清单。
-- Electron、React、ArtPlayer、hls.js、Zustand 等开源项目。
-
----
-
-## 免责声明
-
-本项目仅作为本地播放器与配置解析工具，不提供、不托管、不存储任何音视频内容。请仅用于学习桌面应用开发，自行添加合法配置源，并遵守当地法律法规。
+本仓库仅提供播放器外壳及相关软件代码，不包含或托管任何媒体内容。

@@ -9,3 +9,15 @@ release-*/
 
 # 便携数据目录（配置源、站点覆盖、设置、浏览器缓存）
 data/
+
+# 本地界面验收截图仅用于开发，不作为公开项目内容
+shots/
+shots-ysc/
+shots-apple/
+
+# 历史内部设计文档仅保留在本地，不公开发布
+功能框架.txt
+
+# 真实站点联调脚本与配置样例仅保留本地
+scripts/apply-sources.mjs
+samples/demo-config.json

@@ -747,7 +747,7 @@ export function Settings(): JSX.Element {
           <div className="settings-stack">
             <section className="setting-group">
               <div className="section-head">
-                <div className="section-title">关于 致敬影视仓</div>
+                <div className="section-title">关于 影音盒子</div>
               </div>
               <div className="panel">
                 <div className="kv">

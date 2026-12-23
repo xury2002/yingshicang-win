@@ -76,21 +76,33 @@ export function parseVodCards($: cheerio.CheerioAPI, baseUrl: string, site: Site
       const remarks = cleanText(
         node.find('.module-item-note, .module-item-caption, .video-serial, .pic-text, .remarks').first().text()
       )
-      const auxLinks = node.find('.video-info-aux a')
-      const typeName = cleanText(auxLinks.first().text())
-      const yearText = cleanText(auxLinks.eq(1).text())
-      const vodYear = /^(19|20)\d{2}$/.test(yearText) ? yearText : ''
+      const auxTags = node
+        .find('.video-info-aux a, .module-info-tag-link a')
+        .map((_i, tag) => cleanText($(tag).text()))
+        .get()
+        .filter(Boolean)
+      const yearIndex = auxTags.findIndex((tag) => /^(19|20)\d{2}$/.test(tag))
+      const vodYear = yearIndex >= 0 ? auxTags[yearIndex] : ''
+      const vodArea = yearIndex >= 0 ? (auxTags[yearIndex + 1] ?? '') : ''
+      const typeName = auxTags
+        .filter((_tag, index) => index !== yearIndex && (yearIndex < 0 || index !== yearIndex + 1))
+        .slice(0, 3)
+        .join(' / ')
+      const scoreText = cleanText(
+        node.find('.module-item-score, .video-score, .score, [class*="score"]').first().text()
+      )
+      const score = /\d+(?:\.\d+)?/.exec(scoreText)?.[0] ?? ''
       out.push({
         vod_id: vodId,
         vod_name: title,
         vod_pic: pic,
         vod_remarks: remarks,
         vod_year: vodYear,
-        vod_area: '',
+        vod_area: vodArea,
         vod_actor: '',
         vod_director: '',
         type_name: typeName,
-        vod_score: '',
+        vod_score: score,
         siteKey: site.key,
         siteName: site.name,
         sourceId: site.sourceId

@@ -18,8 +18,8 @@ body,
 
 body {
   font-family: var(--font);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: var(--font-size-base, 15px);
+  line-height: 1.6;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
@@ -55,22 +55,23 @@ textarea {
   color: var(--accent);
 }
 
-/* ---------- 滚动条：细、浅、悬停才明显 ---------- */
+/* ---------- 滚动条：Apple 风格，极细、圆润、悬停才显现 ---------- */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #e0e3e9;
-  border-radius: 6px;
-  border: 3px solid transparent;
+  background: rgba(140, 140, 148, 0.4);
+  border-radius: 999px;
+  border: 2.5px solid transparent;
   background-clip: content-box;
+  transition: background var(--dur) var(--ease);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #c9ced8;
+  background: rgba(140, 140, 148, 0.72);
   background-clip: content-box;
 }
 ::-webkit-scrollbar-corner {
@@ -106,13 +107,13 @@ textarea {
   padding: var(--gap-xl) var(--gap-xl) 48px;
   max-width: 1680px;
   margin: 0 auto;
-  animation: page-in 200ms var(--ease);
+  animation: page-in var(--dur-slow) var(--ease);
 }
 
 @keyframes page-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(10px) scale(0.995);
   }
   to {
     opacity: 1;
@@ -129,14 +130,14 @@ textarea {
 }
 
 .page-title {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .page-sub {
   margin-top: 4px;
-  font-size: 13px;
+  font-size: 15px;
   color: var(--text-3);
 }
 
@@ -190,7 +191,7 @@ textarea {
 }
 
 .sidebar-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   white-space: nowrap;
   letter-spacing: -0.01em;
@@ -256,7 +257,7 @@ textarea {
 
 .nav-item .nav-count {
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-3);
   background: var(--bg-3);
   border-radius: 20px;
@@ -277,7 +278,7 @@ textarea {
 }
 
 .nav-group-title {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-4);
   padding: 14px 10px 6px;
   letter-spacing: 0.04em;
@@ -543,7 +544,7 @@ textarea {
   cursor: pointer;
   white-space: nowrap;
   transition: all var(--dur) var(--ease);
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .btn:hover:not(:disabled) {
@@ -552,7 +553,7 @@ textarea {
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(0.5px);
+  transform: scale(0.96);
 }
 
 .btn:disabled {
@@ -592,9 +593,9 @@ textarea {
 }
 
 .btn-sm {
-  height: 26px;
-  padding: 0 9px;
-  font-size: 12px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 14px;
   border-radius: var(--radius-xs);
 }
 
@@ -608,7 +609,7 @@ textarea {
    ========================================================================== */
 
 .input {
-  height: 32px;
+  height: 36px;
   padding: 0 10px;
   border-radius: var(--radius-s);
   border: 1px solid var(--border-strong);
@@ -636,7 +637,7 @@ textarea {
 
 .field-label,
 .field > label {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-2);
   font-weight: 500;
 }
@@ -646,7 +647,7 @@ textarea {
 }
 
 .field-hint {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-3);
 }
 
@@ -703,11 +704,11 @@ textarea {
 .tag {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 7px;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
   border-radius: var(--radius-xs);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1;
   background: var(--bg-3);
   color: var(--text-2);
@@ -756,10 +757,13 @@ textarea {
    ========================================================================== */
 
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur-light);
+  -webkit-backdrop-filter: var(--glass-blur-light);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-l);
   overflow: hidden;
+  box-shadow: 0 1px 0 var(--glass-highlight) inset, 0 6px 20px rgba(0, 0, 0, 0.12);
 }
 
 .panel-head {
@@ -771,7 +775,7 @@ textarea {
 }
 
 .panel-title {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
 }
 
@@ -804,7 +808,7 @@ textarea {
 }
 
 .stat-label {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-3);
 }
 
@@ -855,7 +859,7 @@ textarea {
 }
 
 .list-row-title {
-  font-size: 13.5px;
+  font-size: 16px;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -863,7 +867,7 @@ textarea {
 }
 
 .list-row-sub {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
@@ -929,7 +933,7 @@ textarea {
 }
 
 .empty-desc {
-  font-size: 13px;
+  font-size: 14px;
   max-width: 460px;
   line-height: 1.7;
 }
@@ -962,7 +966,7 @@ textarea {
   gap: 10px;
   padding: 11px 14px;
   border-radius: var(--radius);
-  font-size: 13px;
+  font-size: 14px;
   margin-bottom: var(--gap-l);
   line-height: 1.6;
 }
@@ -1020,10 +1024,10 @@ textarea {
   color: var(--text-3);
 }
 .fs-12 {
-  font-size: 12px;
+  font-size: 13px;
 }
 .fs-13 {
-  font-size: 13px;
+  font-size: 14px;
 }
 .nowrap {
   white-space: nowrap;

@@ -1,4 +1,4 @@
-// 影视仓 UI 确认截图：通过 CDP 驱动真实 Electron 窗口，抓取首页/搜索/详情/配置页
+// 影音盒子 UI 确认截图：通过 CDP 驱动真实 Electron 窗口，抓取首页/搜索/详情/配置页
 import { setTimeout as sleep } from 'node:timers/promises'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -102,7 +102,7 @@ await send('Emulation.setDeviceMetricsOverride', {
   mobile: false
 })
 
-// 先固定影视仓深色主题与亮蓝强调色
+// 先固定影音盒子深色主题与亮蓝强调色
 await evalJs(`(async () => {
   await window.api.settings.set({ theme: 'dark', accent: '#2fa8ff' })
 })()`)
