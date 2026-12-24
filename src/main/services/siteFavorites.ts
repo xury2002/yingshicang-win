@@ -44,6 +44,8 @@ export async function addSiteFavorite(input: {
   api: string
   sourceName?: string
   header?: Record<string, string>
+  ext?: string
+  spiderJar?: string
   note?: string
 }): Promise<SiteFavorite> {
   const items = await list()
@@ -55,6 +57,8 @@ export async function addSiteFavorite(input: {
       name: input.name.trim() || existing.name,
       ...(input.sourceName ? { sourceName: input.sourceName } : {}),
       ...(input.header ? { header: input.header } : {}),
+      ...(input.ext ? { ext: input.ext } : {}),
+      ...(input.spiderJar ? { spiderJar: input.spiderJar } : {}),
       ...(input.note !== undefined
         ? input.note.trim()
           ? { note: input.note.trim() }
@@ -74,6 +78,8 @@ export async function addSiteFavorite(input: {
     api: input.api,
     ...(input.sourceName ? { sourceName: input.sourceName } : {}),
     ...(input.header ? { header: input.header } : {}),
+    ...(input.ext ? { ext: input.ext } : {}),
+    ...(input.spiderJar ? { spiderJar: input.spiderJar } : {}),
     ...(input.note?.trim() ? { note: input.note.trim() } : {}),
     addedAt: Date.now()
   }

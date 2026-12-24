@@ -412,11 +412,15 @@ export interface SiteFavorite {
   api: string
   sourceName?: string
   header?: Record<string, string>
+  /** 站点扩展配置（如 netdisk_spider 的域名列表），随分享携带以维持原生解析能力 */
+  ext?: string
+  /** 虫包 Spider 站点依赖的 jar/dex 地址，随分享携带以便对方导入后可直接运行 */
+  spiderJar?: string
   note?: string
   addedAt: number
 }
 
-/** 分享码内容：勾选的收藏站点 + 收藏直播源，有效期 1 天 */
+/** 分享码内容：勾选的收藏站点 + 收藏直播源，有效期 1 天（旧格式，兼容保留） */
 export interface SharePayload {
   v: 1
   createdAt: number
@@ -424,13 +428,42 @@ export interface SharePayload {
   liveSources: LiveFavorite[]
 }
 
+/** 标准配置源分享内容：勾选的点播站点 + 直播订阅地址，接收后新建为一条配置源 */
+export interface ConfigSharePayload {
+  format: 'tvbox-desktop/1'
+  name: string
+  sites: Array<{
+    key: string
+    name: string
+    type: SiteType
+    api: string
+    ext?: string
+    jar?: string
+    header?: Record<string, string>
+  }>
+  lives: Array<{ name: string; type?: number; url: string; epg?: string }>
+  /** 动态订阅源：导入后恢复为动态订阅（定时联网刷新），不作为静态配置源 lives */
+  subscriptions?: Array<{ name: string; url: string; refreshMinutes?: number }>
+  /** 云端短码分享时写入，用于 1 天有效期校验；作为配置源导入时 parseConfig 会忽略 */
+  createdAt?: number
+}
+
 export interface ShareInspectResult {
   ok: boolean
   expired?: boolean
   error?: string
   createdAt?: number
+  /** 旧分享格式：落地到收藏 */
   sites?: SiteFavorite[]
   liveSources?: LiveFavorite[]
+  /** 新配置源分享格式：导入时新建为一条配置源 */
+  config?: {
+    name: string
+    siteCount: number
+    liveCount: number
+    subscriptionCount?: number
+    payload: ConfigSharePayload
+  }
 }
 
 /**

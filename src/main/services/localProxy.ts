@@ -734,6 +734,11 @@ async function handleProxyRequestAsync(
   clientRes: ServerResponse
 ): Promise<void> {
   const rawPath = (clientReq.url ?? '').split('?')[0]
+  if (rawPath.startsWith('/transcode/')) {
+    const { handleTranscodeHttp } = await import('./transcode')
+    await handleTranscodeHttp(clientReq, clientRes)
+    return
+  }
   const statsMatch = /^\/stats\/([a-f0-9]{16,64})$/i.exec(rawPath)
   if (statsMatch) {
     const statEntry = getStreamEntry(statsMatch[1])

@@ -11,6 +11,7 @@ import type {
   CategoryBucket,
   CategoryPage,
   CompanionStatus,
+  ConfigSharePayload,
   ConfigSource,
   DanmakuAnimeOption,
   DanmakuLoadResult,
@@ -209,6 +210,8 @@ const api = {
         api: string
         sourceName?: string
         header?: Record<string, string>
+        ext?: string
+        spiderJar?: string
         note?: string
       }): Promise<SiteFavorite> => ipcRenderer.invoke(IPC.siteFavsAdd, input),
       update: (id: string, patch: { name?: string; note?: string }): Promise<SiteFavorite | null> =>
@@ -220,12 +223,14 @@ const api = {
         return () => ipcRenderer.removeListener(IPC.siteFavsChanged, listener)
       }
     },
-    /** 分享码 / 云端短码 / JSON 文件：1 天有效，勾选收藏的站点与直播源分享给其他用户 */
+    /** 分享：勾选站点与直播源打包成标准配置源 JSON，压缩为云端短码；对方导入后自动新建配置源 */
     share: {
       encode: (payload: SharePayload): Promise<string> => ipcRenderer.invoke(IPC.shareEncode, payload),
       buildJson: (payload: SharePayload): Promise<string> =>
         ipcRenderer.invoke(IPC.shareBuildJson, payload),
-      uploadJson: (payload: SharePayload): Promise<{
+      buildConfigJson: (payload: ConfigSharePayload): Promise<string> =>
+        ipcRenderer.invoke(IPC.shareBuildConfigJson, payload),
+      uploadJson: (payload: SharePayload | ConfigSharePayload): Promise<{
         ok: boolean
         code?: string
         url?: string
@@ -241,6 +246,7 @@ const api = {
         expired?: boolean
         sites: number
         liveSources: number
+        sourceName?: string
       }> => ipcRenderer.invoke(IPC.shareImport, code, opts)
     }
   },
@@ -267,6 +273,30 @@ const api = {
       options?: { streamToken?: string; useProxy?: boolean }
     ): Promise<{ player: string; args: string[] }> =>
       ipcRenderer.invoke(IPC.playerOpen, url, title, options)
+  },
+
+  /** 本地实时音轨转码：杜比 / DTS 音轨实时转 AAC，视频直拷不损失原画画质 */
+  transcode: {
+    start: (input: {
+      url: string
+      startSeconds?: number
+      timeoutMs?: number
+    }): Promise<{
+      ok: boolean
+      sessionId?: string
+      playlistUrl?: string
+      error?: string
+    }> => ipcRenderer.invoke(IPC.transcodeStart, input),
+    stop: (sessionId?: string): Promise<void> => ipcRenderer.invoke(IPC.transcodeStop, sessionId),
+    status: (sessionId: string): Promise<{
+      sessionId: string
+      running: boolean
+      ready: boolean
+      segments: number
+      secondsDone: number
+      error?: string
+    }> => ipcRenderer.invoke(IPC.transcodeStatus, sessionId),
+    available: (): Promise<boolean> => ipcRenderer.invoke(IPC.transcodeAvailable)
   },
 
   parse: {

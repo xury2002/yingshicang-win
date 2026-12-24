@@ -245,6 +245,49 @@ export async function removeSubscription(id: string): Promise<void> {
   onChange?.()
 }
 
+/**
+ * 分享导入时批量恢复动态订阅：按地址去重，不阻塞导入；后台异步刷新新订阅。
+ * 返回新增条数，0 表示这些订阅地址已存在或地址无效。
+ */
+export async function importSubscriptions(
+  inputs: Array<{ name: string; url: string; refreshMinutes?: number }>
+): Promise<number> {
+  const list = await listSubscriptions()
+  const seen = new Set(list.map((s) => s.url.toLowerCase()))
+  const addedIds: string[] = []
+  for (const item of inputs) {
+    let url: string
+    try {
+      url = normalizeUrl(item.url)
+    } catch {
+      continue
+    }
+    if (!url || seen.has(url.toLowerCase())) continue
+    seen.add(url.toLowerCase())
+    let name = String(item.name ?? '').trim() || `订阅 ${list.length + 1}`
+    if (list.some((s) => s.name === name)) {
+      let i = 2
+      while (list.some((s) => s.name === `${name} (${i})`)) i++
+      name = `${name} (${i})`
+    }
+    const sub: LiveSubscription = {
+      id: randomUUID(),
+      name,
+      url,
+      enabled: true,
+      refreshMinutes: clampMinutes(item.refreshMinutes ?? 60)
+    }
+    list.push(sub)
+    addedIds.push(sub.id)
+  }
+  if (!addedIds.length) return 0
+  await writeList(list)
+  onChange?.()
+  // 后台异步拉取新订阅，不阻塞导入返回；首次拉取成功后订阅频道会自动并入直播池
+  void Promise.all(addedIds.map((id) => refreshSubscription(id)))
+  return addedIds.length
+}
+
 /** 把缓存的订阅频道交给 live.ts，随配置源频道一起聚合、测速、排序 */
 export async function subscriptionSnapshot(): Promise<SubscriptionSnapshot> {
   const subs = await listSubscriptions()

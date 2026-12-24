@@ -121,14 +121,19 @@ function FirstRun({ onShared }: { onShared: () => void }): JSX.Element {
   const doImport = useCallback(async (): Promise<void> => {
     setImporting(true)
     try {
-      // applySites：把分享里的站点一并落地成本地配置源，导入后即可直接搜索观看
+      // 新配置源分享会自动新建为一条配置源；旧分享由 applySites 落地站点，导入后即可搜索观看
       const res = await window.api.live.share.import(code, { applySites: true })
       if (!res.ok) {
         setInspectResult({ ok: false, expired: res.expired, error: res.error })
         notify(res.error ?? '导入失败', 'warn')
         return
       }
-      notify(`已接收分享：新增 ${res.sites} 个站点、${res.liveSources} 个直播源`, 'success')
+      notify(
+        res.sourceName
+          ? `已新建配置源「${res.sourceName}」：${res.sites} 个站点、${res.liveSources} 条直播订阅`
+          : `已接收分享：新增 ${res.sites} 个站点、${res.liveSources} 个直播源`,
+        'success'
+      )
       setCode('')
       setInspectResult(null)
       await Promise.all([refreshSources(), refreshSites()])
@@ -217,8 +222,21 @@ function FirstRun({ onShared }: { onShared: () => void }): JSX.Element {
               <div className="share-inspect ok">
                 <Icon name="check" size={14} />
                 <span>
-                  分享有效 · 含 {inspectResult.sites?.length ?? 0} 个站点、
-                  {inspectResult.liveSources?.length ?? 0} 个直播源
+                  {inspectResult.config ? (
+                    <>
+                      配置源「{inspectResult.config.name}」· 含 {inspectResult.config.siteCount} 个站点、
+                      {inspectResult.config.liveCount} 条直播订阅
+                      {inspectResult.config.subscriptionCount
+                        ? `（其中 ${inspectResult.config.subscriptionCount} 条为动态订阅）`
+                        : ''}
+                      · 导入后自动新建为一条配置源
+                    </>
+                  ) : (
+                    <>
+                      分享有效 · 含 {inspectResult.sites?.length ?? 0} 个站点、
+                      {inspectResult.liveSources?.length ?? 0} 个直播源
+                    </>
+                  )}
                 </span>
               </div>
             ) : (

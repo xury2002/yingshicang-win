@@ -339,7 +339,8 @@ export function normalizeSite(input: unknown, ctx: SiteNormalizeContext): Site |
     spiderTemplate = api
   }
 
-  const ownJar = typeof raw.jar === 'string' ? normalizeJarUrl(raw.jar, ctx.baseUrl) : undefined
+  const rawJar = typeof raw.jar === 'string' ? raw.jar : typeof raw.spiderJar === 'string' ? raw.spiderJar : ''
+  const ownJar = rawJar ? normalizeJarUrl(rawJar, ctx.baseUrl) : undefined
 
   const site: Site = {
     key,

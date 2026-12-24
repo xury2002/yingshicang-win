@@ -69,6 +69,7 @@ export const IPC = {
   siteFavsChanged: 'site-favs:changed',
   shareEncode: 'share:encode',
   shareBuildJson: 'share:build-json',
+  shareBuildConfigJson: 'share:build-config-json',
   shareUploadJson: 'share:upload-json',
   shareInspect: 'share:inspect',
   shareImport: 'share:import',
@@ -90,6 +91,11 @@ export const IPC = {
 
   playerDetect: 'player:detect',
   playerOpen: 'player:open',
+
+  transcodeStart: 'transcode:start',
+  transcodeStop: 'transcode:stop',
+  transcodeStatus: 'transcode:status',
+  transcodeAvailable: 'transcode:available',
 
   parseResolve: 'parse:resolve',
   parseProxyHls: 'parse:proxy-hls',

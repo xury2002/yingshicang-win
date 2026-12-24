@@ -454,7 +454,9 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
         type: s.type,
         api: s.api,
         ...(s.sourceName ? { sourceName: s.sourceName } : {}),
-        ...(s.header ? { header: s.header } : {})
+        ...(s.header ? { header: s.header } : {}),
+        ...(s.ext ? { ext: s.ext } : {}),
+        ...(s.spiderJar ?? s.jar ? { spiderJar: s.spiderJar ?? s.jar } : {})
       })
       setSiteFavs(await api.list())
       notify(`已收藏站点「${s.name}」，左上角已加星标，可在「收藏与历史 → 站点与分享」勾选分享`, 'success')

@@ -41,6 +41,7 @@ import {
   updateSiteFavorite
 } from './services/siteFavorites'
 import {
+  buildConfigShareJson,
   buildShareJson,
   encodeShare,
   importShare,
@@ -54,6 +55,7 @@ import {
   refreshAllSubscriptions,
   refreshSubscription,
   removeSubscription,
+  setSubscriptionChangeHandler,
   startSubscriptionScheduler,
   stopSubscriptionScheduler,
   subscriptionSnapshot,
@@ -71,6 +73,12 @@ import {
   toggleFavorite
 } from './services/library'
 import { registerHlsProxy, startLocalProxy, stopLocalProxy } from './services/localProxy'
+import {
+  getTranscodeStatus,
+  startTranscode,
+  stopTranscode,
+  transcodeAvailable
+} from './services/transcode'
 import {
   buildNetdiskExportData,
   cancelQrLogin,
@@ -179,8 +187,15 @@ setSiteFavoriteChangeHandler(() => {
 })
 setShareImportHandler(() => {
   clearLiveCache()
+  clearCategoryCache()
+  clearHomeCache()
   mainWindow?.webContents.send(IPC.liveFavsChanged)
   mainWindow?.webContents.send(IPC.siteFavsChanged)
+  mainWindow?.webContents.send(IPC.liveSubsChanged)
+})
+setSubscriptionChangeHandler(() => {
+  clearLiveCache()
+  mainWindow?.webContents.send(IPC.liveSubsChanged)
 })
 
 function windowBgColor(): string {
@@ -512,6 +527,7 @@ function registerIpc(): void {
   // 本地分享码与云端 JSON 分享
   ipcMain.handle(IPC.shareEncode, (_e, payload) => encodeShare(payload))
   ipcMain.handle(IPC.shareBuildJson, (_e, payload) => buildShareJson(payload))
+  ipcMain.handle(IPC.shareBuildConfigJson, (_e, payload) => buildConfigShareJson(payload))
   ipcMain.handle(IPC.shareUploadJson, (_e, payload) => uploadShareJson(payload))
   ipcMain.handle(IPC.shareInspect, (_e, code: string) => inspectShare(code))
   ipcMain.handle(IPC.shareImport, async (_e, code: string, opts?: { applySites?: boolean }) =>
@@ -543,6 +559,17 @@ function registerIpc(): void {
     IPC.playerOpen,
     (_e, url: string, title: string, options?: OpenPlayerOptions) => openInPlayer(url, title, options)
   )
+
+  // 本地实时音轨转码（杜比 / DTS 音轨转 AAC，视频不重编码）
+  ipcMain.handle(
+    IPC.transcodeStart,
+    (_e, input: { url: string; startSeconds?: number; timeoutMs?: number }) => startTranscode(input)
+  )
+  ipcMain.handle(IPC.transcodeStop, (_e, sessionId?: string) => {
+    stopTranscode(sessionId)
+  })
+  ipcMain.handle(IPC.transcodeStatus, (_e, sessionId: string) => getTranscodeStatus(sessionId))
+  ipcMain.handle(IPC.transcodeAvailable, () => transcodeAvailable())
 
   ipcMain.handle(
     IPC.parseResolve,
@@ -686,7 +713,10 @@ app.on('before-quit', (e) => {
       cleanupAllOnQuit().catch(() => undefined),
       new Promise<void>((r) => setTimeout(r, 2500))
     ])
-      .then(() => Promise.all([stopLocalProxy(), stopCompanion(), flushStore()]))
+      .then(() => {
+        stopTranscode()
+        return Promise.all([stopLocalProxy(), stopCompanion(), flushStore()])
+      })
       .finally(() => app.exit(0))
   }
 })

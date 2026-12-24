@@ -1,14 +1,22 @@
 import { brotliCompressSync, brotliDecompressSync, deflateRawSync, inflateRawSync, constants as zlibConstants } from 'node:zlib'
+import { promises as fs } from 'node:fs'
+import { join } from 'node:path'
+import { app } from 'electron'
 import type {
+  ConfigSharePayload,
   FavoriteChannel,
   LiveFavorite,
   ShareInspectResult,
   SharePayload,
+  Site,
   SiteFavorite,
   SiteType
 } from '@shared/types'
+import { parseConfig } from './config'
+import { importSubscriptions } from './liveSubscriptions'
 import { siteFavoriteFingerprint } from './siteFavorites'
-import { upsertSharedSitesSource } from './sources'
+import { getSites } from './sites'
+import { addSource, listSources, syncSource, upsertSharedSitesSource } from './sources'
 import { readStore, writeStore } from './store'
 
 /**
@@ -29,6 +37,11 @@ const LIVE_KEY = 'live-favorites'
 const PASTE_BASE = 'https://paste.rs/'
 const CLOUD_KEY_RE = /^[A-Za-z0-9]{5}$/
 const PASTE_URL_RE = /^(?:https?:\/\/)?paste\.rs\/([A-Za-z0-9]{4,16})\/?$/i
+/** 云端压缩标记：大分享（如含大量直播线路）先 Brotli 压缩再上传，避免公共粘贴服务体积上限 */
+const CLOUD_COMPRESSED_PREFIX = 'YHC-'
+const CLOUD_COMPRESS_THRESHOLD = 24 * 1024
+/** paste.rs 实测 ~64KB 以内稳定、96KB 起报 500/503，留足余量 */
+const CLOUD_MAX_UPLOAD_BYTES = 60 * 1024
 const MAX_JSON_BYTES = 2 * 1024 * 1024
 const CLOUD_TIMEOUT_MS = 15000
 const CLOUD_UA = 'YingshiBox/1.0'
@@ -64,7 +77,7 @@ function decodeSiteType(raw: string): SiteType {
 
 /** 紧凑行文本格式（版本 2），每行以类型标记开头，字段用 \t 分隔：
  *  2\t<秒级时间戳>
- *  S\t<key>\t<type>\t<name>\t<api>[\tH<headerJson>][\tF<sourceName>][\tN<note>]
+ *  S\t<key>\t<type>\t<name>\t<api>[\tH<headerJson>][\tF<sourceName>][\tE<ext>][\tJ<spiderJar>][\tN<note>]
  *  L\t<name>\t<url>[\tN<note>][\tK<originKind>]
  *  C\t<name>\t<url>\t<group>[\tG<logo>]   （紧跟其所属 L 行）
  */
@@ -74,6 +87,8 @@ function encodeCompact(payload: SharePayload, createdAt: number): string {
     let line = ['S', escField(s.key), encodeSiteType(s.type), escField(s.name), escField(s.api)].join('\t')
     if (s.header && Object.keys(s.header).length) line += `\tH${JSON.stringify(s.header)}`
     if (s.sourceName) line += `\tF${escField(s.sourceName)}`
+    if (s.ext) line += `\tE${JSON.stringify(s.ext)}`
+    if (s.spiderJar) line += `\tJ${escField(s.spiderJar)}`
     if (s.note) line += `\tN${escField(s.note)}`
     lines.push(line)
   }
@@ -108,6 +123,8 @@ function decodeCompact(text: string): ShareInspectResult {
     if (tag === 'S') {
       let header: Record<string, string> | undefined
       let sourceName: string | undefined
+      let ext: string | undefined
+      let spiderJar: string | undefined
       let note: string | undefined
       for (let j = 5; j < cols.length; j++) {
         const cell = cols[j]
@@ -120,6 +137,14 @@ function decodeCompact(text: string): ShareInspectResult {
             /* 忽略损坏的 header */
           }
         } else if (k === 'F') sourceName = v
+        else if (k === 'E') {
+          try {
+            const parsed = JSON.parse(v)
+            if (typeof parsed === 'string' && parsed.trim()) ext = parsed.trim()
+          } catch {
+            /* 忽略损坏的 ext */
+          }
+        } else if (k === 'J' && /^https?:\/\//i.test(v)) spiderJar = v
         else if (k === 'N') note = v
       }
       sites.push({
@@ -130,6 +155,8 @@ function decodeCompact(text: string): ShareInspectResult {
         api: cols[4] ?? '',
         ...(header ? { header } : {}),
         ...(sourceName ? { sourceName } : {}),
+        ...(ext ? { ext } : {}),
+        ...(spiderJar ? { spiderJar } : {}),
         ...(note ? { note } : {}),
         addedAt: createdAt
       })
@@ -184,16 +211,111 @@ export function buildShareJson(payload: SharePayload): string {
   )
 }
 
-/** 校验一份分享内容对象的结构与 1 天有效期 */
-export function inspectShareObject(data: unknown): ShareInspectResult {
-  if (!data || typeof data !== 'object') return { ok: false, error: '分享内容无效' }
-  const obj = data as Record<string, unknown>
-  if (obj.v !== 1) return { ok: false, error: '不支持的分享内容版本' }
-  const createdAt = Number(obj.createdAt)
+/** 生成标准配置源 JSON（可直接作为配置源文件导入，无有效期限制） */
+export function buildConfigShareJson(payload: ConfigSharePayload): string {
+  return JSON.stringify(
+    {
+      // 兼容旧版客户端：旧版只认 v:1，带上后可正常解析站点、不再报「不支持的分享内容版本」；
+      // 新版客户端会优先按 format 识别为配置源分享，不受影响。
+      v: 1,
+      format: 'tvbox-desktop/1',
+      name: payload.name,
+      sites: payload.sites ?? [],
+      lives: payload.lives ?? [],
+      ...(payload.subscriptions?.length ? { subscriptions: payload.subscriptions } : {})
+    },
+    null,
+    2
+  )
+}
+
+/** 校验分享内容有效期（新配置源分享与旧分享统一 1 天） */
+function checkShareAge(createdAt: number): ShareInspectResult | null {
   if (!Number.isFinite(createdAt) || createdAt <= 0) return { ok: false, error: '分享内容缺少有效时间' }
   const age = Date.now() - createdAt
   if (age > VALID_MS) return { ok: false, expired: true, createdAt, error: '分享码已超过 1 天有效期' }
   if (age < -60 * 1000) return { ok: false, error: '分享码时间异常，请检查系统时间' }
+  return null
+}
+
+/** 校验配置源分享对象并规范化（供导入为一条新配置源） */
+function inspectConfigShareObject(obj: Record<string, unknown>): ShareInspectResult {
+  // 云端短码分享带 createdAt，按 1 天有效期校验；纯配置源 JSON 文件（无 createdAt）视为长期有效
+  const rawCreatedAt = obj.createdAt
+  const createdAt = Number(rawCreatedAt)
+  if (rawCreatedAt !== undefined && rawCreatedAt !== null && rawCreatedAt !== '') {
+    const ageErr = checkShareAge(createdAt)
+    if (ageErr) return ageErr
+  }
+  const parsed = parseConfig(obj, { sourceId: 'share-preview', sourceName: String(obj.name ?? '分享配置') })
+  const sites: ConfigSharePayload['sites'] = parsed.sites.map((s) => ({
+    key: s.key,
+    name: s.name,
+    type: s.type,
+    api: s.api,
+    ...(s.ext ? { ext: s.ext } : {}),
+    ...(s.spiderJar ?? s.jar ? { jar: s.spiderJar ?? s.jar } : {}),
+    ...(s.header && Object.keys(s.header).length ? { header: s.header } : {})
+  }))
+  const lives: ConfigSharePayload['lives'] = parsed.lives.map((l) => ({
+    name: l.name,
+    type: Number(l.type) || 0,
+    url: l.url,
+    ...(l.epg ? { epg: l.epg } : {})
+  }))
+  // 动态订阅源：额外保存在 subscriptions 字段，导入时恢复为动态订阅（定时刷新）
+  const subscriptions: ConfigSharePayload['subscriptions'] = Array.isArray(obj.subscriptions)
+    ? obj.subscriptions
+        .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object')
+        .map((x) => ({
+          name: String(x.name ?? '').trim() || '动态订阅',
+          url: String(x.url ?? '').trim(),
+          ...(Number.isFinite(Number(x.refreshMinutes)) && Number(x.refreshMinutes) > 0
+            ? { refreshMinutes: Number(x.refreshMinutes) }
+            : {})
+        }))
+        .filter((x) => /^https?:\/\//i.test(x.url))
+    : []
+  if (!sites.length && !lives.length && !subscriptions?.length) {
+    return { ok: false, error: '分享配置里没有可用的站点或直播源' }
+  }
+  const payload: ConfigSharePayload = {
+    format: 'tvbox-desktop/1',
+    name: String(obj.name ?? parsed.name ?? '分享配置').trim() || '分享配置',
+    sites,
+    lives,
+    ...(subscriptions?.length ? { subscriptions } : {}),
+    ...(Number.isFinite(createdAt) && createdAt > 0 ? { createdAt } : {})
+  }
+  return {
+    ok: true,
+    ...(Number.isFinite(createdAt) && createdAt > 0 ? { createdAt } : {}),
+    config: {
+      name: payload.name,
+      siteCount: sites.length,
+      liveCount: lives.length,
+      subscriptionCount: subscriptions?.length ?? 0,
+      payload
+    }
+  }
+}
+
+/** 校验一份分享内容对象的结构与 1 天有效期（兼容 v:1 旧分享与标准配置源分享） */
+export function inspectShareObject(data: unknown): ShareInspectResult {
+  if (!data || typeof data !== 'object') return { ok: false, error: '分享内容无效' }
+  const obj = data as Record<string, unknown>
+  // 标准配置源分享：带 format 标记，或含 sites / lives 数组且无 liveSources（旧分享专有字段）
+  // 优先于 v:1 判断，因为配置源分享现在也带 v:1 以兼容旧版客户端
+  if (
+    obj.format === 'tvbox-desktop/1' ||
+    (Array.isArray(obj.liveSources) ? false : Array.isArray(obj.sites) || Array.isArray(obj.lives))
+  ) {
+    return inspectConfigShareObject(obj)
+  }
+  if (obj.v !== 1) return { ok: false, error: '不支持的分享内容版本' }
+  const createdAt = Number(obj.createdAt)
+  const ageErr = checkShareAge(createdAt)
+  if (ageErr) return ageErr
   return {
     ok: true,
     createdAt,
@@ -258,6 +380,10 @@ function sanitizeSites(raw: unknown): SiteFavorite[] {
         ? { sourceName: x.sourceName.trim() }
         : {}),
       ...(sanitizeHeader(x.header) ? { header: sanitizeHeader(x.header) } : {}),
+      ...(typeof x.ext === 'string' && x.ext.trim() ? { ext: x.ext.trim() } : {}),
+      ...(typeof x.spiderJar === 'string' && /^https?:\/\//i.test(x.spiderJar.trim())
+        ? { spiderJar: x.spiderJar.trim() }
+        : {}),
       ...(typeof x.note === 'string' && x.note.trim() ? { note: x.note.trim() } : {}),
       addedAt: Date.now()
     }))
@@ -341,6 +467,8 @@ export interface ShareImportResult {
   expired?: boolean
   sites: number
   liveSources: number
+  /** 新建的配置源名称（配置源分享时返回） */
+  sourceName?: string
 }
 
 export interface CloudUploadResult {
@@ -350,22 +478,53 @@ export interface CloudUploadResult {
   error?: string
 }
 
+/** 压缩云端分享 JSON（Brotli + base64url），供大内容上传 */
+function compressCloudPayload(json: string): string {
+  const compressed = brotliCompressSync(Buffer.from(json, 'utf8'), {
+    params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 }
+  })
+  return CLOUD_COMPRESSED_PREFIX + toBase64Url(compressed)
+}
+
+/** 解压云端分享内容，兼容未压缩的明文 JSON */
+function decompressCloudPayload(text: string): string {
+  if (!text.startsWith(CLOUD_COMPRESSED_PREFIX)) return text
+  return brotliDecompressSync(fromBase64Url(text.slice(CLOUD_COMPRESSED_PREFIX.length))).toString('utf8')
+}
+
 /** 把分享 JSON 文本上传到公共粘贴服务，返回 5 位字母数字短码 */
-export async function uploadShareJson(payload: SharePayload): Promise<CloudUploadResult> {
-  const json = buildShareJson(payload)
+export async function uploadShareJson(payload: SharePayload | ConfigSharePayload): Promise<CloudUploadResult> {
+  // 配置源分享上传时补 createdAt，让云端短码保留 1 天有效期（导出文件则不带，可长期导入）
+  const json =
+    'format' in payload
+      ? buildConfigShareJson({ ...payload, createdAt: Date.now() })
+      : buildShareJson(payload)
   if (Buffer.byteLength(json, 'utf8') > MAX_JSON_BYTES) {
     return { ok: false, error: '分享内容过大，无法上传云端，请改用本地分享码或 .yhshare 文件' }
+  }
+  // 大内容（如勾选含大量线路的直播源）先压缩再上传，规避 paste.rs 的体积上限
+  let body = json
+  if (Buffer.byteLength(json, 'utf8') > CLOUD_COMPRESS_THRESHOLD) {
+    body = compressCloudPayload(json)
+  }
+  if (Buffer.byteLength(body, 'utf8') > CLOUD_MAX_UPLOAD_BYTES) {
+    return { ok: false, error: '分享内容过大（含大量直播线路），云端无法承载，请减少勾选的直播源，或改用「导出 JSON 文件」' }
   }
   try {
     const res = await fetch(PASTE_BASE, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'User-Agent': CLOUD_UA },
-      body: json,
+      body,
       signal: AbortSignal.timeout(CLOUD_TIMEOUT_MS)
     })
-    if (!res.ok) return { ok: false, error: `云端上传失败（HTTP ${res.status}），请稍后重试` }
-    const body = (await res.text()).trim()
-    const code = body.match(PASTE_URL_RE)?.[1] ?? body.split('/').pop()?.trim()
+    if (!res.ok) {
+      const hint = res.status >= 500
+        ? '云端服务繁忙或内容过大，请稍后重试；若仍失败请改用「导出 JSON 文件」'
+        : '请稍后重试'
+      return { ok: false, error: `云端上传失败（HTTP ${res.status}），${hint}` }
+    }
+    const respText = (await res.text()).trim()
+    const code = respText.match(PASTE_URL_RE)?.[1] ?? respText.split('/').pop()?.trim()
     if (!code || !CLOUD_KEY_RE.test(code)) {
       return { ok: false, error: '云端返回的短码格式异常，请改用本地分享码' }
     }
@@ -394,7 +553,13 @@ async function fetchCloudJson(input: string): Promise<ShareInspectResult> {
     if (Buffer.byteLength(text, 'utf8') > MAX_JSON_BYTES) {
       return { ok: false, error: '云端分享内容过大' }
     }
-    const inspected = inspectShareJson(text)
+    let payloadText: string
+    try {
+      payloadText = decompressCloudPayload(text.trim())
+    } catch {
+      return { ok: false, error: '云端分享内容已损坏或无法解压' }
+    }
+    const inspected = inspectShareJson(payloadText)
     if (!inspected.ok) {
       return {
         ok: false,
@@ -421,6 +586,44 @@ export async function inspectShare(code: string): Promise<ShareInspectResult> {
   return { ok: false, error: '分享码格式不正确（支持 YH 分享码、5 位云端短码或分享 JSON）' }
 }
 
+/** 把标准配置源分享落地成一条独立的新配置源（本地 JSON 文件 + addSource + syncSource） */
+async function importConfigSource(payload: ConfigSharePayload): Promise<ShareImportResult> {
+  const dir = join(app.getPath('userData'), 'shared-configs')
+  await fs.mkdir(dir, { recursive: true })
+  const file = join(dir, `shared-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.json`)
+  // 动态订阅地址恢复为动态订阅，不再作为静态配置源 lives，避免同一地址出现双份频道
+  const subs = payload.subscriptions ?? []
+  const subUrls = new Set(subs.map((s) => s.url.toLowerCase()))
+  const lives = (payload.lives ?? []).filter((l) => !subUrls.has(l.url.toLowerCase()))
+  const content = {
+    format: 'tvbox-desktop/1',
+    name: payload.name,
+    sites: payload.sites,
+    lives
+  }
+  await fs.writeFile(file, JSON.stringify(content, null, 2), 'utf-8')
+  // 避免与已有配置源重名：重名时追加序号，保证每次导入都是独立可管理的新源
+  const existing = await listSources()
+  const used = new Set(existing.map((s) => s.name))
+  let name = payload.name
+  if (used.has(name)) {
+    let i = 2
+    while (used.has(`${payload.name} (${i})`)) i++
+    name = `${payload.name} (${i})`
+  }
+  const source = await addSource({ name, url: file, kind: 'file' })
+  await syncSource(source.id)
+  // 分享中的动态订阅源：恢复成接收方的动态订阅（定时联网刷新），按地址去重
+  if (subs.length) await importSubscriptions(subs)
+  onImported?.()
+  return {
+    ok: true,
+    sites: payload.sites.length,
+    liveSources: lives.length + subs.length,
+    sourceName: name
+  }
+}
+
 /** 将已校验的分享内容落库到本地收藏，返回新增条数 */
 export async function importInspectedShare(
   res: ShareInspectResult,
@@ -429,7 +632,36 @@ export async function importInspectedShare(
   if (!res.ok) {
     return { ok: false, error: res.error, expired: res.expired, sites: 0, liveSources: 0 }
   }
-  const incomingSites = res.sites ?? []
+  // 标准配置源分享：新建一条配置源，站点与直播订阅随配置源自动生效（不再写入收藏）
+  if (res.config) {
+    return importConfigSource(res.config.payload)
+  }
+  // 旧分享 / 旧云端短码可能缺 ext 与 spiderJar。若接收方本地已加载了同 key 的站点，
+  // 从完整配置回填，避免 netdisk_spider / csp_jar 站点导入后仍灰显「需要配套 Spider」。
+  let incomingSites = res.sites ?? []
+  if (incomingSites.some((f) => !f.ext || !f.spiderJar)) {
+    try {
+      const loaded = await getSites()
+      const byKey = new Map<string, Site>()
+      const score = (s?: Site): number => (s?.ext ? 2 : 0) + (s?.jar ? 1 : 0)
+      for (const s of loaded) {
+        const prev = byKey.get(s.key)
+        if (!prev || score(s) > score(prev)) byKey.set(s.key, s)
+      }
+      incomingSites = incomingSites.map((f) => {
+        if (f.ext && f.spiderJar) return f
+        const hit = byKey.get(f.key)
+        if (!hit) return f
+        return {
+          ...f,
+          ...(!f.ext && hit.ext ? { ext: hit.ext } : {}),
+          ...(!f.spiderJar && hit.jar ? { spiderJar: hit.jar } : {})
+        }
+      })
+    } catch {
+      /* 站点列表未就绪时保持原分享内容 */
+    }
+  }
   const incomingLive = res.liveSources ?? []
 
   const sites = await readStore<SiteFavorite[]>(SITE_KEY, [])
@@ -461,6 +693,12 @@ export async function importInspectedShare(
 
   if (addedSites) writeStore(SITE_KEY, nextSites)
   if (addedLive) writeStore(LIVE_KEY, nextLive)
+  // 分享中的动态订阅源：恢复成接收方的动态订阅（定时刷新），同时保留频道快照兜底。
+  // 按订阅地址去重，重复的或无效的自动忽略。
+  const subInputs = incomingLive
+    .filter((f) => f.originKind === 'subscription' && f.url)
+    .map((f) => ({ name: f.name, url: f.url }))
+  if (subInputs.length) await importSubscriptions(subInputs)
   if (addedSites || addedLive) onImported?.()
   // 全新安装的欢迎页导入分享码时，把站点一并落地成本地配置源，
   // 否则收藏站点不会进入可搜索列表，用户仍卡在欢迎页无法观看。

@@ -217,7 +217,15 @@ export async function syncAll(onlyEnabled = true): Promise<ConfigSource[]> {
  * 反复导入按 key 合并去重，不会重复建源。
  */
 export async function upsertSharedSitesSource(
-  incoming: Array<{ key: string; name: string; type: SiteType; api: string; header?: Record<string, string> }>
+  incoming: Array<{
+    key: string
+    name: string
+    type: SiteType
+    api: string
+    header?: Record<string, string>
+    ext?: string
+    spiderJar?: string
+  }>
 ): Promise<void> {
   if (!incoming.length) return
   await hydrate()
@@ -230,20 +238,38 @@ export async function upsertSharedSitesSource(
   } catch {
     /* 首次导入 */
   }
-  const seen = new Set(existing.map((s) => String(s.key ?? '')))
   const merged = [...existing]
+  const indexByKey = new Map(merged.map((s, idx) => [String(s.key ?? ''), idx]))
+  let changed = false
   for (const f of incoming) {
-    if (!f.key || seen.has(f.key)) continue
-    seen.add(f.key)
+    if (!f.key) continue
+    const idx = indexByKey.get(f.key)
+    if (idx !== undefined) {
+      // 旧分享可能没带 ext / spiderJar，新分享补上时回填，避免重复导入仍灰显
+      const patch: Record<string, unknown> = {}
+      if (f.spiderJar && !merged[idx].jar) patch.jar = f.spiderJar
+      if (f.ext && !merged[idx].ext) patch.ext = f.ext
+      if (Object.keys(patch).length) {
+        merged[idx] = { ...merged[idx], ...patch }
+        changed = true
+      }
+      continue
+    }
+    indexByKey.set(f.key, merged.length)
     merged.push({
       key: f.key,
       name: f.name,
       type: f.type,
       api: f.api,
-      ...(f.header ? { header: f.header } : {})
+      ...(f.header ? { header: f.header } : {}),
+      // netdisk_spider 站点的域名列表等在 ext 中，缺失会被误判为 csp_jar 而灰显
+      ...(f.ext ? { ext: f.ext } : {}),
+      // 虫包 Spider 站点的 jar 地址：落地为站点自身的 jar 字段，供 config.ts 解析 spiderJar
+      ...(f.spiderJar ? { jar: f.spiderJar } : {})
     })
+    changed = true
   }
-  if (merged.length === existing.length) return
+  if (!changed) return
   await fs.writeFile(file, JSON.stringify({ name: '分享导入的站点', sites: merged }, null, 2), 'utf-8')
   let source = sources.find((s) => s.url === file)
   if (!source) source = await addSource({ name: '分享导入的站点', url: file, kind: 'file' })

@@ -1876,6 +1876,18 @@
   gap: 8px;
 }
 
+.share-config-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 4px;
+}
+
+.share-config-name .input {
+  flex: 1;
+  max-width: 320px;
+}
+
 .share-cloud-box {
   display: grid;
   gap: 10px;

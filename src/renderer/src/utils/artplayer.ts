@@ -46,6 +46,8 @@ function makeM3u8Loader(
     }
     if (Hls.isSupported()) {
       const hls = new Hls({
+        // 本地实时音轨转码流时间轴从 0 开始（FFmpeg 已用 -ss 定位），固定从 0 起播避免跳到直播边缘
+        ...(url.includes('/transcode/') ? { startPosition: 0 } : {}),
         ...(adFilter
           ? {
               pLoader: createAdFilteringPlaylistLoader(Hls.DefaultConfig.loader, adFilter.allowTrim, (cuts, count) => {

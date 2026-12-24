@@ -18,6 +18,9 @@ shots-apple/
 # 历史内部设计文档仅保留在本地，不公开发布
 功能框架.txt
 
+# 内置音轨转码用 FFmpeg 二进制体积较大，仅本地打包使用，不提交仓库
+resources/ffmpeg/
+
 # 真实站点联调脚本与配置样例仅保留本地
 scripts/apply-sources.mjs
 samples/demo-config.json

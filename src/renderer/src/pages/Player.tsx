@@ -108,10 +108,13 @@ export function Player(): JSX.Element {
   const [codecWarn, setCodecWarn] = useState(false)
   const [usingTranscode, setUsingTranscode] = useState(false)
   const [hasTranscode, setHasTranscode] = useState(false)
+  const [liveTranscoding, setLiveTranscoding] = useState(false)
+  const [tcStarting, setTcStarting] = useState(false)
   const [compatNotice, setCompatNotice] = useState<{ type: 'audio' | 'hdr'; text: string } | null>(null)
   const compatActionRef = useRef<{
     switchToCompat: () => void
     switchToOriginal: () => void
+    transcodeLocal?: () => void
   } | null>(null)
   const [authError, setAuthError] = useState(false)
   const [capacityError, setCapacityError] = useState(false)
@@ -267,6 +270,8 @@ export function Player(): JSX.Element {
     setCodecWarn(false)
     setUsingTranscode(false)
     setHasTranscode(false)
+    setLiveTranscoding(false)
+    setTcStarting(false)
     setCompatNotice(null)
     compatActionRef.current = null
     setAuthError(false)
@@ -278,6 +283,11 @@ export function Player(): JSX.Element {
     let originalSubtitles: SubtitleTrack[] | undefined
     let transcodeUrl: string | undefined
     let manualOriginal = false
+    // 本地实时音轨转码：FFmpeg 用 -ss 从 startSeconds 起转，输出 HLS 时间轴从 0 开始
+    let liveTcActive = false
+    let liveTcBaseSec = 0
+    let tcStartingFlag = false
+    let tcSessionId: string | undefined
     let lastSaved = 0
     const raw = episode.url
     const epKey = `${siteKey}:${vodId}:${epIndex}`
@@ -323,9 +333,16 @@ export function Player(): JSX.Element {
     }
     let resumedOnce = false
 
+    // 当前播放位置换算回原片时间轴秒数（本地转码流需加上起始偏移）
+    const currentPosInOriginal = (): number => {
+      if (!art) return 0
+      if (liveTcActive) return liveTcBaseSec + (art.currentTime || 0)
+      return originalPlayhead(art)
+    }
+
     const save = (force = false): void => {
       if (!art) return
-      const curPos = Math.floor(originalPlayhead(art))
+      const curPos = Math.floor(currentPosInOriginal())
       // 尚未完成自动续播跳转时，不以 0 秒覆盖历史进度
       if (pendingResumeSec > 0 && !resumedOnce && curPos === 0) return
       const now = Date.now()
@@ -341,17 +358,35 @@ export function Player(): JSX.Element {
         epIndex,
         epName: episode.name,
         position: curPos,
-        duration: Number.isFinite(art.duration) ? Math.floor(toOriginalHlsTime(art.duration, getHlsTimeCuts(art))) : 0
+        duration: Number.isFinite(art.duration)
+          ? Math.floor((liveTcActive ? liveTcBaseSec + art.duration : toOriginalHlsTime(art.duration, getHlsTimeCuts(art))))
+          : 0
       })
     }
 
-    const mount = (url: string, subtitles?: SubtitleTrack[], isTranscode = false): void => {
+    const mount = (
+      url: string,
+      subtitles?: SubtitleTrack[],
+      isTranscode = false,
+      opts?: { localTc?: boolean; localTcBaseSec?: number; skipResume?: boolean }
+    ): void => {
+      const prevPosInOriginal = currentPosInOriginal()
       if (art) {
         if (resumedOnce || pendingResumeSec <= 0) {
-          pendingResumeSec = originalPlayhead(art)
+          pendingResumeSec = prevPosInOriginal
           explicitResume = pendingResumeSec > 0
         }
         resumedOnce = false
+      }
+      const isLocalTc = Boolean(opts?.localTc)
+      liveTcActive = isLocalTc
+      liveTcBaseSec = isLocalTc ? Math.max(0, opts?.localTcBaseSec ?? 0) : 0
+      setLiveTranscoding(isLocalTc)
+      if (opts?.skipResume) {
+        // 本地实时转码流已由 FFmpeg -ss 定位到原片进度，HLS 时间轴从 0 开始，禁止二次续播跳转
+        pendingResumeSec = 0
+        explicitResume = false
+        resumedOnce = true
       }
       el.innerHTML = ''
       art?.destroy(false)
@@ -373,7 +408,7 @@ export function Player(): JSX.Element {
         referer,
         accent: settings?.accent,
         disableSpaceHotkey: true,
-        filterAds: settings?.filterAds !== false,
+        filterAds: isLocalTc ? false : settings?.filterAds !== false,
         onHlsAdsFiltered: (count, duration) => {
           if (!alive || playback.adToastShown) return
           playback.adToastShown = true
@@ -435,22 +470,33 @@ export function Player(): JSX.Element {
         if (!alive || artRef.current !== art) return
         const guard = useApp.getState().settings?.compatGuard ?? 'auto'
         if (guard === 'off') return
+        if (isLocalTc) {
+          setCompatNotice({ type: 'audio', text: '音轨转码流仍未检测到声音，建议改用外部播放器播放。' })
+          notify('音轨转码后仍未检测到声音，请使用外部播放器', 'warn')
+          return
+        }
         setCompatNotice({
           type: 'audio',
           text: isTranscode
             ? '兼容线路仍未检测到声音，建议改用外部播放器播放。'
             : '检测到当前音轨无法被内置播放器解码，可能出现画面正常但没有声音的情况。'
         })
-        if (guard === 'auto' && !isTranscode && transcodeUrl && !manualOriginal) {
-          fallbackToTranscode('检测到音轨无法内嵌解码')
-          return
+        if (guard === 'auto' && !isTranscode && !manualOriginal) {
+          if (transcodeUrl) {
+            fallbackToTranscode('检测到音轨无法内嵌解码')
+            return
+          }
+          if (!tcStartingFlag) {
+            void startLiveTranscode('检测到音轨无法内嵌解码')
+            return
+          }
         }
         notify(
           isTranscode
             ? '兼容线路仍未检测到声音，请使用外部播放器'
             : transcodeUrl
               ? '检测到音轨无法内嵌解码，可切换兼容线路或使用外部播放器'
-              : '检测到音轨无法内嵌解码，且没有可用的官方转码流，请使用外部播放器',
+              : '检测到音轨无法内嵌解码，可点击「本地音轨转码」保留原画画质，或使用外部播放器',
           'warn'
         )
       }
@@ -547,12 +593,109 @@ export function Player(): JSX.Element {
       art.on('video:ended', () => save(true))
     }
 
+    const stopLocalTranscode = (): void => {
+      const sid = tcSessionId
+      tcSessionId = undefined
+      liveTcActive = false
+      liveTcBaseSec = 0
+      if (window.api.transcode) void window.api.transcode.stop(sid).catch(() => undefined)
+    }
+
+    const startLiveTranscode = async (reason: string): Promise<void> => {
+      if (!alive || tcStartingFlag || liveTcActive) return
+      if (!window.api.transcode) {
+        notify('当前环境不支持本地音轨转码', 'warn')
+        return
+      }
+      const src = originalUrl
+      if (!src) {
+        notify('原画地址尚未就绪，请稍后再试', 'warn')
+        return
+      }
+      const available = await window.api.transcode.available().catch(() => false)
+      if (!alive || !available) {
+        if (alive) notify('未检测到内置音轨转码组件，请使用外部播放器', 'warn')
+        return
+      }
+      const pos = Math.max(0, currentPosInOriginal())
+      tcStartingFlag = true
+      setTcStarting(true)
+      setCompatNotice({
+        type: 'audio',
+        text: `${reason}，正在本地实时转码音轨（转为 AAC、保留原画画质）…`
+      })
+      setResolveNote('正在启动本地音轨转码：视频直拷原画，仅实时转码杜比/DTS 音轨，首次启动约需几秒…')
+      try {
+        const res = await window.api.transcode.start({
+          url: src,
+          startSeconds: Math.round(pos * 100) / 100,
+          timeoutMs: 35_000
+        })
+        if (!alive) {
+          if (res.sessionId) void window.api.transcode.stop(res.sessionId).catch(() => undefined)
+          return
+        }
+        if (!res.ok || !res.playlistUrl) {
+          tcStartingFlag = false
+          setTcStarting(false)
+          const msg = res.error || '本地音轨转码启动失败'
+          setResolveNote(msg)
+          if (transcodeUrl && !manualOriginal) {
+            setCompatNotice(null)
+            mount(transcodeUrl, originalSubtitles, true)
+            setResolveNote('本地音轨转码未成功，已回退至官方转码流')
+            notify(`${msg}，已回退至官方转码流`, 'warn')
+            return
+          }
+          setCompatNotice({
+            type: 'audio',
+            text: `本地音轨转码未能启动（${msg}）。可重试「本地音轨转码」或使用外部播放器。`
+          })
+          notify(`本地音轨转码失败：${msg}`, 'warn')
+          return
+        }
+        tcSessionId = res.sessionId
+        tcStartingFlag = false
+        setTcStarting(false)
+        setCompatNotice(null)
+        setCodecWarn(false)
+        setError('')
+        mount(res.playlistUrl, originalSubtitles, true, {
+          localTc: true,
+          localTcBaseSec: pos,
+          skipResume: true
+        })
+        setResolveNote(
+          `已启用本地实时音轨转码：视频原画直拷 · 音轨实时转 AAC · 从 ${formatClock(pos)} 继续播放`
+        )
+        notify('音轨已实时转为 AAC，原画画质保持不变', 'success')
+      } catch (err) {
+        if (!alive) return
+        tcStartingFlag = false
+        setTcStarting(false)
+        const msg = (err as Error).message || '本地音轨转码异常'
+        setCompatNotice({ type: 'audio', text: `本地音轨转码失败：${msg}` })
+        notify(msg, 'warn')
+      }
+    }
+
     const boot = async (): Promise<void> => {
       if (isDirectMedia(raw)) {
         originalUrl = raw
         originalSubtitles = undefined
         transcodeUrl = undefined
-        compatActionRef.current = null
+        compatActionRef.current = {
+          switchToCompat: () => undefined,
+          switchToOriginal: () => {
+            if (!alive) return
+            manualOriginal = true
+            mount(raw, undefined, false)
+            stopLocalTranscode()
+            setCompatNotice(null)
+            setResolveNote('已切回原画')
+          },
+          transcodeLocal: () => void startLiveTranscode('手动启动音轨转码')
+        }
         setHasTranscode(false)
         mount(raw, undefined, false)
         return
@@ -573,18 +716,21 @@ export function Player(): JSX.Element {
             switchToCompat: () => {
               const next = transcodeUrl
               if (!alive || !next) return
+              mount(next, originalSubtitles, true)
+              stopLocalTranscode()
               setCompatNotice(null)
               setResolveNote('已切换至官方转码流')
-              mount(next, originalSubtitles, true)
             },
             switchToOriginal: () => {
               const next = originalUrl
               if (!alive || !next) return
               manualOriginal = true
+              mount(next, originalSubtitles, false)
+              stopLocalTranscode()
               setCompatNotice(null)
               setResolveNote('已切回原画')
-              mount(next, originalSubtitles, false)
-            }
+            },
+            transcodeLocal: () => void startLiveTranscode('手动启动音轨转码')
           }
           setResolveNote(
             r.direct
@@ -617,9 +763,19 @@ export function Player(): JSX.Element {
                   transcodeUrl ? '建议切换兼容线路或使用外部播放器。' : '请使用外部播放器。'
                 }`
               : `检测到${label}无法被内置播放器解码，可能出现画面正常但没有声音的情况。${
-                  transcodeUrl ? '建议切换兼容线路或使用外部播放器。' : '请使用外部播放器。'
+                  transcodeUrl
+                    ? '建议切换兼容线路或使用外部播放器。'
+                    : '可本地实时转码音轨（保留原画画质）或使用外部播放器。'
                 }`
-            if (guard === 'auto' && transcodeUrl) {
+            if (audioRisk && !hdr && guard === 'auto') {
+              // 原画画质优先：先立即出原画画面的同时，后台启动本地实时音轨转码
+              mount(playUrl, r.subtitles, false)
+              setCompatNotice({
+                type: 'audio',
+                text: '检测到音轨（E-AC-3/AC-3/DTS 等）可能无法内嵌解码，正在准备本地实时音轨转码…'
+              })
+              void startLiveTranscode('检测到音轨无法内嵌解码')
+            } else if (guard === 'auto' && transcodeUrl) {
               setResolveNote(
                 hdr
                   ? `检测到 ${label} 片源，已切换至官方转码流`
@@ -668,6 +824,8 @@ export function Player(): JSX.Element {
     return () => {
       save(true)
       alive = false
+      tcStartingFlag = false
+      stopLocalTranscode()
       artRef.current = null
       compatActionRef.current = null
       art?.destroy(false)
@@ -1101,7 +1259,7 @@ export function Player(): JSX.Element {
               {dmLoading ? <span className="spin" /> : null}
               弹幕{dmLoading ? '匹配中…' : ''}
             </button>
-            {hasTranscode ? (
+            {hasTranscode || liveTranscoding ? (
               <>
                 <button
                   type="button"
@@ -1112,16 +1270,39 @@ export function Player(): JSX.Element {
                 >
                   原画
                 </button>
-                <button
-                  type="button"
-                  className={`chip chip-sm${usingTranscode ? ' active' : ''}`}
-                  disabled={usingTranscode}
-                  title="播放官方转码流（H.264/AAC，画质可能较低，兼容性更好）"
-                  onClick={() => compatActionRef.current?.switchToCompat()}
-                >
-                  兼容线路
-                </button>
+                {liveTranscoding ? (
+                  <button
+                    type="button"
+                    className="chip chip-sm active"
+                    disabled
+                    title="本地实时将杜比/DTS音轨转为 AAC，视频原画直拷"
+                  >
+                    音轨转码
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={`chip chip-sm${usingTranscode ? ' active' : ''}`}
+                    disabled={usingTranscode}
+                    title="播放官方转码流（H.264/AAC，画质可能较低，兼容性更好）"
+                    onClick={() => compatActionRef.current?.switchToCompat()}
+                  >
+                    兼容线路
+                  </button>
+                )}
               </>
+            ) : null}
+            {!liveTranscoding && !usingTranscode && (resolved?.ok || isDirectMedia(episode?.url ?? '')) ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={tcStarting}
+                title="本地实时将杜比/DTS等音轨转为 AAC，视频直拷保持原画画质"
+                onClick={() => compatActionRef.current?.transcodeLocal?.()}
+              >
+                {tcStarting ? <span className="spin" /> : null}
+                {tcStarting ? ' 转码准备中…' : ' 音轨转码'}
+              </button>
             ) : null}
             <button type="button" className="btn btn-sm" onClick={() => void openExternal()}>
               <Icon name="external" size={13} /> 外部播放器
@@ -1172,6 +1353,17 @@ export function Player(): JSX.Element {
                   onClick={() => compatActionRef.current?.switchToCompat()}
                 >
                   切换兼容线路
+                </button>
+              ) : null}
+              {compatNotice.type === 'audio' && !liveTranscoding && !usingTranscode ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  style={{ marginLeft: 8 }}
+                  disabled={tcStarting}
+                  onClick={() => compatActionRef.current?.transcodeLocal?.()}
+                >
+                  {tcStarting ? '正在启动转码…' : '本地音轨转码（保留原画）'}
                 </button>
               ) : null}
               <button
