@@ -12,6 +12,11 @@ export const IPC = {
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
 
+  bossKeyStatus: 'boss-key:status',
+  bossKeySuspend: 'boss-key:suspend',
+  /** 主进程 → 渲染进程：老板键隐藏/恢复窗口 */
+  bossKeyVisibility: 'boss-key:visibility',
+
   sourcesList: 'sources:list',
   sourcesAdd: 'sources:add',
   sourcesUpdate: 'sources:update',

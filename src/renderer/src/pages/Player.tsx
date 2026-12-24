@@ -14,14 +14,16 @@ import { EmptyState } from '@/components/EmptyState'
 import { Poster } from '@/components/Poster'
 import { Icon } from '@/components/icons'
 import { detailKey, useApp } from '@/store/useApp'
-import { createArt, getHlsTimeCuts, loadArtDanmaku } from '@/utils/artplayer'
+import { createArt, getHlsTimeCuts, getVideoAudioTracks, loadArtDanmaku } from '@/utils/artplayer'
 import { formatBytes, formatClock } from '@/utils/format'
 import { toFilteredHlsTime, toOriginalHlsTime } from '@/utils/hlsAds'
 import {
   buildEpisodeGroups,
+  detectHdrRisk,
   extractEpisodeNumber,
   findEpisodeGroupIndex,
   isDirectMedia,
+  isLikelyUnsupportedAudioCodec,
   isNetdiskUri,
   matchEpisodeIndex,
   pickPlayableLine
@@ -104,6 +106,13 @@ export function Player(): JSX.Element {
   const [resolveNote, setResolveNote] = useState('')
   const [resolved, setResolved] = useState<ParseResult | null>(null)
   const [codecWarn, setCodecWarn] = useState(false)
+  const [usingTranscode, setUsingTranscode] = useState(false)
+  const [hasTranscode, setHasTranscode] = useState(false)
+  const [compatNotice, setCompatNotice] = useState<{ type: 'audio' | 'hdr'; text: string } | null>(null)
+  const compatActionRef = useRef<{
+    switchToCompat: () => void
+    switchToOriginal: () => void
+  } | null>(null)
   const [authError, setAuthError] = useState(false)
   const [capacityError, setCapacityError] = useState(false)
 
@@ -252,11 +261,19 @@ export function Player(): JSX.Element {
     setResolveNote('')
     setResolved(null)
     setCodecWarn(false)
+    setUsingTranscode(false)
+    setHasTranscode(false)
+    setCompatNotice(null)
+    compatActionRef.current = null
     setAuthError(false)
     setCapacityError(false)
 
     let alive = true
     let art: Artplayer | null = null
+    let originalUrl = ''
+    let originalSubtitles: SubtitleTrack[] | undefined
+    let transcodeUrl: string | undefined
+    let manualOriginal = false
     let lastSaved = 0
     const raw = episode.url
     const epKey = `${siteKey}:${vodId}:${epIndex}`
@@ -324,7 +341,7 @@ export function Player(): JSX.Element {
       })
     }
 
-    const mount = (url: string, subtitles?: SubtitleTrack[], fallbackTranscodeUrl?: string): void => {
+    const mount = (url: string, subtitles?: SubtitleTrack[], isTranscode = false): void => {
       if (art) {
         if (resumedOnce || pendingResumeSec <= 0) {
           pendingResumeSec = originalPlayhead(art)
@@ -334,13 +351,16 @@ export function Player(): JSX.Element {
       }
       el.innerHTML = ''
       art?.destroy(false)
+      setUsingTranscode(isTranscode)
+      if (isTranscode) manualOriginal = false
       const fallbackToTranscode = (reason: string): boolean => {
-        if (!fallbackTranscodeUrl || !alive) return false
+        if (!transcodeUrl || !alive || isTranscode) return false
         setCodecWarn(false)
         setError('')
+        setCompatNotice(null)
         setResolveNote(`${reason}，已自动回退至官方转码流`)
         notify(`${reason}，已自动切换至官方转码流`, 'info')
-        mount(fallbackTranscodeUrl, subtitles, undefined)
+        mount(transcodeUrl, originalSubtitles, true)
         return true
       }
       let hlsFallbackUsed = /^http:\/\/127\.0\.0\.1:/i.test(url)
@@ -375,6 +395,7 @@ export function Player(): JSX.Element {
           }
         },
         onVideoNoFrame: () => {
+          if (!alive || artRef.current !== art) return
           if (!fallbackToTranscode('原画编码暂不支持内嵌解码')) setCodecWarn(true)
         },
         onHlsNetworkFallback: () => {
@@ -385,13 +406,98 @@ export function Player(): JSX.Element {
             .then((proxyUrl) => {
               if (!alive || artRef.current !== art) return
               setResolveNote('已自动切换稳定通道播放')
-              mount(proxyUrl, subtitles, fallbackTranscodeUrl)
+              mount(proxyUrl, subtitles, isTranscode)
             })
             .catch(() => undefined)
           return true
         }
       })
       artRef.current = art
+
+      // 兼容性检测：音轨无法被 Chromium 解码时，视频仍能正常出画但完全无声。
+      // 播放 2.5 秒后检查实际解码字节，连续复查仍为 0 才判定失败，避免起播缓冲误判。
+      let audioTimer: number | null = null
+      let audioChecks = 0
+      let audioTrackFixed = false
+      let audioDone = false
+      const clearAudioTimer = (): void => {
+        if (audioTimer !== null) {
+          window.clearTimeout(audioTimer)
+          audioTimer = null
+        }
+      }
+      const handleAudioIssue = (): void => {
+        if (!alive || artRef.current !== art) return
+        const guard = useApp.getState().settings?.compatGuard ?? 'auto'
+        if (guard === 'off') return
+        setCompatNotice({
+          type: 'audio',
+          text: isTranscode
+            ? '兼容线路仍未检测到声音，建议改用外部播放器播放。'
+            : '检测到当前音轨无法被内置播放器解码，可能出现画面正常但没有声音的情况。'
+        })
+        if (guard === 'auto' && !isTranscode && transcodeUrl && !manualOriginal) {
+          fallbackToTranscode('检测到音轨无法内嵌解码')
+          return
+        }
+        notify(
+          isTranscode
+            ? '兼容线路仍未检测到声音，请使用外部播放器'
+            : transcodeUrl
+              ? '检测到音轨无法内嵌解码，可切换兼容线路或使用外部播放器'
+              : '检测到音轨无法内嵌解码，且没有可用的官方转码流，请使用外部播放器',
+          'warn'
+        )
+      }
+      const checkAudio = (): void => {
+        audioTimer = null
+        if (!alive || artRef.current !== art || !art || audioDone) return
+        const guard = useApp.getState().settings?.compatGuard ?? 'auto'
+        if (guard === 'off') {
+          audioDone = true
+          return
+        }
+        const video = art.video as (HTMLVideoElement & { webkitAudioDecodedByteCount?: number }) | undefined
+        if (!video || video.paused || video.videoWidth <= 0) return
+        if (video.readyState < 2 || video.currentTime < 0.4) {
+          if (audioChecks < 1) {
+            audioChecks++
+            audioTimer = window.setTimeout(checkAudio, 1500)
+          }
+          return
+        }
+        const tracks = getVideoAudioTracks(video)
+        if (tracks.length > 0 && !tracks.some((t) => t.enabled)) {
+          if (!audioTrackFixed) {
+            audioTrackFixed = true
+            tracks[0].enabled = true
+            audioTimer = window.setTimeout(checkAudio, 1200)
+            return
+          }
+        }
+        const decoded = video.webkitAudioDecodedByteCount
+        if (decoded === undefined) {
+          audioDone = true
+          return
+        }
+        if (decoded > 0) {
+          audioDone = true
+          return
+        }
+        if (audioChecks < 2) {
+          audioChecks++
+          audioTimer = window.setTimeout(checkAudio, 1500)
+          return
+        }
+        audioDone = true
+        handleAudioIssue()
+      }
+      const scheduleAudioCheck = (): void => {
+        if (audioDone) return
+        clearAudioTimer()
+        audioTimer = window.setTimeout(checkAudio, 2500)
+      }
+      art.on('destroy', clearAudioTimer)
 
       const applyResume = (): void => {
         if (!alive || !art || artRef.current !== art || resumedOnce || pendingResumeSec <= 0) return
@@ -418,6 +524,7 @@ export function Player(): JSX.Element {
       art.on('video:playing', () => {
         if (!alive || artRef.current !== art) return
         setError('')
+        scheduleAudioCheck()
       })
       art.on('video:error', () => {
         if (!alive || artRef.current !== art) return
@@ -437,7 +544,12 @@ export function Player(): JSX.Element {
 
     const boot = async (): Promise<void> => {
       if (isDirectMedia(raw)) {
-        mount(raw)
+        originalUrl = raw
+        originalSubtitles = undefined
+        transcodeUrl = undefined
+        compatActionRef.current = null
+        setHasTranscode(false)
+        mount(raw, undefined, false)
         return
       }
       setResolving(true)
@@ -446,15 +558,82 @@ export function Player(): JSX.Element {
         if (!alive) return
         setResolved(r)
         if (r.ok) {
-          // 默认优先播放原画直链；仅当原画内嵌解码失败或无画面时，由 mount 自动回退至官方转码流
+          // 默认优先播放原画直链；检测到不兼容音轨/HDR 时回退官方转码流
           const playUrl = r.proxyUrl || r.url
-          const fallbackTrans = r.transcodeUrl && r.transcodeUrl !== playUrl ? r.transcodeUrl : undefined
+          originalUrl = playUrl
+          originalSubtitles = r.subtitles
+          transcodeUrl = r.transcodeUrl && r.transcodeUrl !== playUrl ? r.transcodeUrl : undefined
+          setHasTranscode(Boolean(transcodeUrl))
+          compatActionRef.current = {
+            switchToCompat: () => {
+              const next = transcodeUrl
+              if (!alive || !next) return
+              setCompatNotice(null)
+              setResolveNote('已切换至官方转码流')
+              mount(next, originalSubtitles, true)
+            },
+            switchToOriginal: () => {
+              const next = originalUrl
+              if (!alive || !next) return
+              manualOriginal = true
+              setCompatNotice(null)
+              setResolveNote('已切回原画')
+              mount(next, originalSubtitles, false)
+            }
+          }
           setResolveNote(
             r.direct
               ? '这个地址本来就是直链'
               : `「${r.parseName ?? '解析接口'}」已就绪 · ${r.ms}ms`
           )
-          mount(playUrl, r.subtitles, fallbackTrans)
+          const guard = useApp.getState().settings?.compatGuard ?? 'auto'
+          const media = r.mediaInfo
+          const audioList = media?.audio ?? []
+          const hdr =
+            guard === 'off'
+              ? null
+              : media?.dolbyVision
+                ? 'dv'
+                : media?.hdr
+                  ? 'hdr'
+                  : detectHdrRisk(r.fileName || episode?.name)
+          const audioRisk =
+            guard !== 'off' &&
+            audioList.length > 0 &&
+            audioList.every((a) => isLikelyUnsupportedAudioCodec(a.codec))
+          if (hdr || audioRisk) {
+            const label = hdr
+              ? hdr === 'dv'
+                ? 'Dolby Vision'
+                : 'HDR/HLG'
+              : '当前音轨（E-AC-3/AC-3 等）'
+            const noticeText = hdr
+              ? `检测到 ${label} 片源，内置播放器可能出现偏色或发灰。${
+                  transcodeUrl ? '建议切换兼容线路或使用外部播放器。' : '请使用外部播放器。'
+                }`
+              : `检测到${label}无法被内置播放器解码，可能出现画面正常但没有声音的情况。${
+                  transcodeUrl ? '建议切换兼容线路或使用外部播放器。' : '请使用外部播放器。'
+                }`
+            if (guard === 'auto' && transcodeUrl) {
+              setResolveNote(
+                hdr
+                  ? `检测到 ${label} 片源，已切换至官方转码流`
+                  : '检测到音轨无法内嵌解码，已切换至官方转码流'
+              )
+              notify(
+                hdr
+                  ? `检测到 ${label} 片源，已自动切换至官方转码流`
+                  : '检测到音轨无法内嵌解码，已自动切换至官方转码流',
+                'info'
+              )
+              mount(transcodeUrl, r.subtitles, true)
+            } else {
+              mount(playUrl, r.subtitles, false)
+              setCompatNotice({ type: hdr ? 'hdr' : 'audio', text: noticeText })
+            }
+          } else {
+            mount(playUrl, r.subtitles, false)
+          }
         } else {
           const msg = (r.error ?? '没能换出播放地址').replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '')
           const isAuth = /过期|未登录|扫码/.test(msg)
@@ -485,6 +664,7 @@ export function Player(): JSX.Element {
       save(true)
       alive = false
       artRef.current = null
+      compatActionRef.current = null
       art?.destroy(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -916,6 +1096,28 @@ export function Player(): JSX.Element {
               {dmLoading ? <span className="spin" /> : null}
               弹幕{dmLoading ? '匹配中…' : ''}
             </button>
+            {hasTranscode ? (
+              <>
+                <button
+                  type="button"
+                  className={`chip chip-sm${usingTranscode ? '' : ' active'}`}
+                  disabled={!usingTranscode}
+                  title="播放原画直链"
+                  onClick={() => compatActionRef.current?.switchToOriginal()}
+                >
+                  原画
+                </button>
+                <button
+                  type="button"
+                  className={`chip chip-sm${usingTranscode ? ' active' : ''}`}
+                  disabled={usingTranscode}
+                  title="播放官方转码流（H.264/AAC，画质可能较低，兼容性更好）"
+                  onClick={() => compatActionRef.current?.switchToCompat()}
+                >
+                  兼容线路
+                </button>
+              </>
+            ) : null}
             <button type="button" className="btn btn-sm" onClick={() => void openExternal()}>
               <Icon name="external" size={13} /> 外部播放器
             </button>
@@ -951,6 +1153,30 @@ export function Player(): JSX.Element {
               <Link to="/netdisk" style={{ marginLeft: 8, fontWeight: 600 }}>
                 前往网盘账号扫码 →
               </Link>
+            </div>
+          ) : null}
+
+          {compatNotice && !error ? (
+            <div className="banner banner-warn">
+              {compatNotice.text}
+              {hasTranscode && !usingTranscode ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ marginLeft: 8 }}
+                  onClick={() => compatActionRef.current?.switchToCompat()}
+                >
+                  切换兼容线路
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ marginLeft: 8 }}
+                onClick={() => void openExternal()}
+              >
+                外部播放器
+              </button>
             </div>
           ) : null}
 

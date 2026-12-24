@@ -14,6 +14,25 @@ export function isHls(url: string): boolean {
 }
 
 /**
+ * 从片源文件名初筛 HDR / Dolby Vision 风险。
+ * Chromium 内嵌播放器通常不做 HDR→SDR 色调映射，命中时优先走官方 SDR 转码流。
+ */
+export function detectHdrRisk(fileName?: string): 'dv' | 'hdr' | null {
+  const name = (fileName ?? '').toLowerCase()
+  if (!name) return null
+  const token = (pattern: string): boolean =>
+    new RegExp(`(?:^|[\\s._\\-\\[\\(])${pattern}(?=$|[\\s._\\-\\]\\)])`, 'i').test(name)
+  if (token('dolby[.\\s_-]?vision') || token('dovi') || token('dv')) return 'dv'
+  if (token('hdr10\\+?') || token('hdr') || token('hlg')) return 'hdr'
+  return null
+}
+
+/** Matroska 中 Chromium 通常无法解码的音频编码（用于起播前预检） */
+export function isLikelyUnsupportedAudioCodec(codec?: string): boolean {
+  return /^(?:A_EAC3|A_AC3|A_DTS|A_DTSHD|A_TRUEHD|A_MLP)$/i.test((codec ?? '').trim())
+}
+
+/**
  * 按画质优先级对详情页线路做稳定排序：
  * 含「原画/4K/蓝光」的排最前，含「智/自动/流畅/转码」的排最后，其余居中。
  */

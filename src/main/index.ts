@@ -70,6 +70,13 @@ import { resolvePlayUrl } from './services/parse'
 import type { ResolveOptions } from './services/parse'
 import { cancelSearch, searchAll } from './services/search'
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from './services/settings'
+import {
+  applyBossKey,
+  attachBossKeyWindow,
+  disposeBossKey,
+  getBossKeyStatus,
+  setBossKeySuspended
+} from './services/bossKey'
 import { buildSitesExportData, getSites, setSiteEnabled, setSitesEnabled, testSite } from './services/sites'
 import { addPreset, listPresets } from './services/presets'
 import {
@@ -128,6 +135,10 @@ function redirectUserData(): void {
 }
 
 redirectUserData()
+
+// 打开 Chromium 的多音轨列表能力：内置播放器可枚举并切换 MKV/MP4 中可解码的音轨。
+// 必须在 app ready 之前设置；E-AC-3 等仍不支持的音轨会由兼容性检测回退官方转码流。
+app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks')
 
 let mainWindow: BrowserWindow | null = null
 let startupUpdate: Promise<AvailableAppUpdate | null> | null = null
@@ -202,6 +213,8 @@ async function createWindow(): Promise<void> {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  attachBossKeyWindow(mainWindow)
+  applyBossKey(settings.bossKey ?? DEFAULT_SETTINGS.bossKey!)
 
   // 窗口尺寸记忆：拖动时防抖 400ms 再落盘，避免频繁写文件
   let resizeTimer: NodeJS.Timeout | null = null
@@ -268,12 +281,17 @@ function registerIpc(): void {
   ipcMain.handle(IPC.settingsSet, async (_e, patch) => {
     if (patch && 'theme' in patch) applyNativeTheme(patch.theme)
     const next = await saveSettings(patch)
+    applyBossKey(next.bossKey ?? DEFAULT_SETTINGS.bossKey!)
     if (patch && 'homeSites' in patch) {
       clearHomeCache()
       clearCategoryCache()
     }
     return next
   })
+  ipcMain.handle(IPC.bossKeyStatus, () => getBossKeyStatus())
+  ipcMain.handle(IPC.bossKeySuspend, (_e, suspended: boolean) =>
+    setBossKeySuspended(Boolean(suspended))
+  )
 
   // 配置源一变，直播频道缓存和分类树缓存就作废：否则换完订阅再进「电视直播」
   // 或「分类浏览」还会看到上一个源的分组 / 分类。
@@ -573,11 +591,15 @@ void app.whenReady().then(async () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
+app.on('will-quit', () => {
+  disposeBossKey()
+})
 
 let quitCleaning = false
 app.on('before-quit', (e) => {
   if (!quitCleaning) {
     quitCleaning = true
+    disposeBossKey()
     stopSubscriptionScheduler()
     e.preventDefault()
     void Promise.race([

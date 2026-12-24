@@ -4,6 +4,7 @@ import type { AppSettings, AppUpdateResult, ConfigSource, PlayerInfo } from '@sh
 import { DEFAULT_UPDATE_REPO, normalizeUpdateRepo } from '@shared/updates'
 import { switchThemeWithRipple, useApp } from '@/store/useApp'
 import { ConfirmModal } from '@/components/ConfirmModal'
+import { BossKeySetting } from '@/components/BossKeySetting'
 import { Switch } from '@/components/Switch'
 import { Icon } from '@/components/icons'
 import { relativeTime } from '@/utils/format'
@@ -444,6 +445,46 @@ export function Settings(): JSX.Element {
                 </div>
               </div>
             </section>
+
+            <section className="setting-group">
+              <div className="section-head">
+                <div className="section-title">兼容性保护</div>
+                <div className="section-more">避免无声、偏色等内嵌解码问题</div>
+              </div>
+              <div className="panel">
+                <div className="setting-row">
+                  <div className="setting-row-info">
+                    <div className="setting-row-title">处理方式</div>
+                    <div className="setting-row-desc">
+                      自动：检测到音轨无法解码或 HDR / Dolby Vision 片源时，自动切换网盘官方转码流（画质可能低于原画）；仅提示：显示提示由你手动切换；关闭：不检测。字幕与音轨可在播放器设置菜单中切换。
+                    </div>
+                  </div>
+                  <div className="setting-row-ctrl">
+                    <div className="hstack" style={{ gap: 6 }}>
+                      {(
+                        [
+                          ['auto', '自动'],
+                          ['prompt', '仅提示'],
+                          ['off', '关闭']
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          className={`chip chip-sm${(settings.compatGuard ?? 'auto') === value ? ' active' : ''}`}
+                          aria-pressed={(settings.compatGuard ?? 'auto') === value}
+                          onClick={() => void updateSettings({ compatGuard: value })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <BossKeySetting />
 
             <section className="setting-group">
               <div className="section-head">

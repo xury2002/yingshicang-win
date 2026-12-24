@@ -37,6 +37,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   filterAds: true,
   showPlaybackStats: false,
+  compatGuard: 'auto',
+  bossKey: { enabled: false, accelerator: 'Ctrl+Shift+B', pauseOnHide: true },
   updateRepo: DEFAULT_UPDATE_REPO
 }
 
@@ -52,6 +54,15 @@ export async function getSettings(): Promise<AppSettings> {
     homePosterSize:
       stored.homePosterSize === 'small' || stored.homePosterSize === 'large' ? stored.homePosterSize : 'medium',
     homeDisplayMode: stored.homeDisplayMode === 'list' ? 'list' : 'poster',
+    compatGuard: stored.compatGuard === 'prompt' || stored.compatGuard === 'off' ? stored.compatGuard : 'auto',
+    bossKey: {
+      enabled: Boolean(stored.bossKey?.enabled),
+      accelerator:
+        typeof stored.bossKey?.accelerator === 'string' && stored.bossKey.accelerator.trim()
+          ? stored.bossKey.accelerator.trim()
+          : DEFAULT_SETTINGS.bossKey!.accelerator,
+      pauseOnHide: stored.bossKey?.pauseOnHide !== false
+    },
     externalPlayer: { ...DEFAULT_SETTINGS.externalPlayer, ...(stored.externalPlayer ?? {}) },
     window: { ...DEFAULT_SETTINGS.window, ...(stored.window ?? {}) },
     netdisk: { ...DEFAULT_SETTINGS.netdisk, ...(stored.netdisk ?? {}) },

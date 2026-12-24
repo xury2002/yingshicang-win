@@ -143,6 +143,70 @@ function makeM3u8Loader(
   }
 }
 
+export interface SwitchableAudioTrack {
+  id?: string
+  label: string
+  language: string
+  enabled: boolean
+}
+
+/** Chromium 需要开启 AudioVideoTracks 特性后才会暴露 video.audioTracks */
+export function getVideoAudioTracks(video: HTMLVideoElement | null | undefined): SwitchableAudioTrack[] {
+  const list = (video as (HTMLVideoElement & { audioTracks?: ArrayLike<SwitchableAudioTrack> }) | null)
+    ?.audioTracks
+  if (!list) return []
+  try {
+    return Array.from(list)
+  } catch {
+    return []
+  }
+}
+
+const AUDIO_LANG_LABELS: Record<string, string> = {
+  jpn: '日语',
+  ja: '日语',
+  chi: '中文',
+  zho: '中文',
+  zh: '中文',
+  cmn: '中文',
+  yue: '粤语',
+  eng: '英语',
+  en: '英语',
+  kor: '韩语',
+  ko: '韩语',
+  spa: '西班牙语',
+  es: '西班牙语',
+  fra: '法语',
+  fre: '法语',
+  fr: '法语',
+  deu: '德语',
+  ger: '德语',
+  de: '德语',
+  ita: '意大利语',
+  it: '意大利语',
+  por: '葡萄牙语',
+  pt: '葡萄牙语',
+  rus: '俄语',
+  ru: '俄语'
+}
+
+export function audioTrackLabel(track: SwitchableAudioTrack, index: number): string {
+  const label = (track.label || '').trim()
+  if (label) return label
+  const lang = (track.language || '').trim().toLowerCase().split(/[-_]/)[0]
+  if (lang && AUDIO_LANG_LABELS[lang]) return AUDIO_LANG_LABELS[lang]
+  if (lang && lang !== 'und') return lang.toUpperCase()
+  return `音轨 ${index + 1}`
+}
+
+function subtitleType(sub: SubtitleTrack): 'srt' | 'ass' | 'vtt' {
+  if (sub.format === 'srt' || sub.format === 'ass' || sub.format === 'vtt') return sub.format
+  const path = (sub.url || '').split(/[?#]/)[0].toLowerCase()
+  if (path.endsWith('.ass') || path.endsWith('.ssa')) return 'ass'
+  if (path.endsWith('.vtt')) return 'vtt'
+  return 'srt'
+}
+
 export interface ArtOptions {
   url: string
   referer?: string
@@ -831,6 +895,104 @@ export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
       }
     })
   }
+
+  // 外挂字幕切换（含关闭）与可解码音轨切换。MKV 内嵌字幕 Chromium 不暴露，
+  // 这里只处理主进程已代理的外挂字幕；音轨依赖 AudioVideoTracks 特性。
+  const subtitleTracks = opts.subtitles ?? []
+  const subtitleEl = (art.template as unknown as { $subtitle?: HTMLElement } | undefined)?.$subtitle
+  if (subtitleTracks.length > 0) {
+    const selectSubtitle = (index: number): string => {
+      if (index < 0) {
+        const textTracks = art.video?.textTracks
+        if (textTracks) {
+          for (let i = 0; i < textTracks.length; i++) textTracks[i].mode = 'disabled'
+        }
+        if (subtitleEl) subtitleEl.style.display = 'none'
+        return '关闭'
+      }
+      const sub = subtitleTracks[index]
+      if (!sub) return '关闭'
+      if (subtitleEl) subtitleEl.style.display = ''
+      void art.subtitle
+        .switch(sub.url, {
+          name: sub.name,
+          type: subtitleType(sub),
+          encoding: 'utf-8',
+          escape: false
+        })
+        .then(() => {
+          const track = art.subtitle.textTrack
+          if (track) track.mode = 'hidden'
+        })
+        .catch(() => {
+          art.notice.show = `字幕加载失败：${sub.name}`
+        })
+      return sub.name
+    }
+    art.setting.add({
+      name: 'subtitle-track',
+      html: '字幕',
+      tooltip: firstSub?.name ?? '关闭',
+      width: 190,
+      selector: [
+        { html: '关闭', value: -1, default: false },
+        ...subtitleTracks.map((sub, i) => ({
+          html: sub.name,
+          value: i,
+          default: i === 0
+        }))
+      ],
+      onSelect(item) {
+        return selectSubtitle(Number(item.value))
+      }
+    })
+  }
+
+  let audioSettingAdded = false
+  let audioSignature = ''
+  const refreshAudioTrackSetting = (): void => {
+    const tracks = getVideoAudioTracks(art.video)
+    if (!tracks.length) return
+    const currentIndex = Math.max(
+      0,
+      tracks.findIndex((t) => t.enabled)
+    )
+    const signature = tracks
+      .map((t, i) => `${i}:${t.id ?? ''}:${t.label ?? ''}:${t.language ?? ''}:${t.enabled ? 1 : 0}`)
+      .join('|')
+    if (audioSettingAdded && signature === audioSignature) return
+    audioSignature = signature
+    const setting = {
+      name: 'audio-track',
+      html: '音轨',
+      tooltip: audioTrackLabel(tracks[currentIndex], currentIndex),
+      width: 190,
+      selector: tracks.map((track, index) => ({
+        html: audioTrackLabel(track, index),
+        value: index,
+        default: index === currentIndex
+      })),
+      onSelect(item: { value?: unknown }): string | false {
+        const index = Number(item.value)
+        const list = getVideoAudioTracks(art.video)
+        if (!Number.isInteger(index) || index < 0 || index >= list.length) return false
+        list.forEach((track, i) => {
+          track.enabled = i === index
+        })
+        audioSignature = list
+          .map((t, i) => `${i}:${t.id ?? ''}:${t.label ?? ''}:${t.language ?? ''}:${t.enabled ? 1 : 0}`)
+          .join('|')
+        return audioTrackLabel(list[index], index)
+      }
+    }
+    if (audioSettingAdded) art.setting.remove('audio-track')
+    art.setting.add(setting)
+    audioSettingAdded = true
+  }
+  art.on('video:loadedmetadata', refreshAudioTrackSetting)
+  art.on('video:canplay', refreshAudioTrackSetting)
+  art.on('video:playing', refreshAudioTrackSetting)
+  refreshAudioTrackSetting()
 
   if (opts.onVideoNoFrame) {
     art.on('video:loadedmetadata', () => {

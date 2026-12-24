@@ -5,6 +5,8 @@ import type {
   AppSettings,
   AppUpdateResult,
   AvailableAppUpdate,
+  BossKeyStatus,
+  BossKeyVisibilityEvent,
   CategoryBucket,
   CategoryPage,
   CompanionStatus,
@@ -52,6 +54,21 @@ const api = {
     get: (): Promise<AppSettings> => ipcRenderer.invoke(IPC.settingsGet),
     set: (patch: Partial<AppSettings>): Promise<AppSettings> =>
       ipcRenderer.invoke(IPC.settingsSet, patch)
+  },
+
+  bossKey: {
+    status: (): Promise<BossKeyStatus> => ipcRenderer.invoke(IPC.bossKeyStatus),
+    /** 录制新快捷键时临时注销旧全局快捷键 */
+    setSuspended: (suspended: boolean): Promise<BossKeyStatus> =>
+      ipcRenderer.invoke(IPC.bossKeySuspend, suspended),
+    /** 老板键隐藏/恢复窗口事件，返回取消订阅函数 */
+    onVisibilityChange: (cb: (event: BossKeyVisibilityEvent) => void): (() => void) => {
+      const listener = (_e: unknown, event: BossKeyVisibilityEvent): void => cb(event)
+      ipcRenderer.on(IPC.bossKeyVisibility, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.bossKeyVisibility, listener)
+      }
+    }
   },
 
   sources: {

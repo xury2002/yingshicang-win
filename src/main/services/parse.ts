@@ -1,6 +1,7 @@
 import type { ParseAttempt, ParseInfo, ParseItem, ParseResult, ParseStat, SubtitleTrack } from '@shared/types'
 import { DEFAULT_UA, decodeResponse, parseLooseJson, request } from './http'
 import { registerStream } from './localProxy'
+import { probeMatroskaUrl } from './matroskaProbe'
 import { getSite } from './sites'
 import { isSpiderSite, spiderPlay } from './spider'
 import { listSources, getParsed } from './sources'
@@ -475,6 +476,11 @@ async function resolveSpiderMedia(
     registerDynamicHeaders(resolved.transcodeUrl, headers)
   }
 
+  let mediaInfo: ParseResult['mediaInfo']
+  if (resolved.format === 'mkv' || /\.mkv(?:\?|#|$)/i.test(resolved.fileName || '')) {
+    mediaInfo = await probeMatroskaUrl(resolved.url, headers)
+  }
+
   let subtitles: SubtitleTrack[] | undefined
   if (resolved.subtitles?.length) {
     subtitles = await Promise.all(
@@ -504,7 +510,8 @@ async function resolveSpiderMedia(
       fileName: resolved.fileName,
       fileSize: resolved.fileSize,
       provider: resolved.provider,
-      subtitles
+      subtitles,
+      mediaInfo
     }
   }
 
@@ -533,7 +540,8 @@ async function resolveSpiderMedia(
     fileName: resolved.fileName,
     fileSize: resolved.fileSize,
     provider: resolved.provider,
-    subtitles
+    subtitles,
+    mediaInfo
   }
 }
 

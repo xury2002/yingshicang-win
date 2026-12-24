@@ -24,6 +24,22 @@ export default function App(): JSX.Element {
     void init()
   }, [init])
 
+  // 老板键隐藏窗口时按设置暂停所有正在播放的音视频，恢复窗口后不自动续播
+  useEffect(() => {
+    const bossKey = window.api?.bossKey
+    if (!bossKey?.onVisibilityChange) return
+    return bossKey.onVisibilityChange((event) => {
+      if (!event.hidden || !event.pauseOnHide) return
+      document.querySelectorAll<HTMLMediaElement>('video, audio').forEach((media) => {
+        try {
+          media.pause()
+        } catch {
+          // 忽略媒体元素已销毁等异常
+        }
+      })
+    })
+  }, [])
+
   if (!ready) {
     return (
       <div className="boot">

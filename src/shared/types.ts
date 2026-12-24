@@ -109,6 +109,25 @@ export interface ParseAttempt {
   error?: string
 }
 
+export interface MediaProbe {
+  video?: {
+    codec?: string
+    width?: number
+    height?: number
+    transfer?: number
+    primaries?: number
+    bitDepth?: number
+  }
+  audio: Array<{
+    codec: string
+    channels?: number
+    language?: string
+    title?: string
+  }>
+  hdr: boolean
+  dolbyVision: boolean
+}
+
 export interface ParseResult {
   ok: boolean
   /** 能直接播的地址，失败时为空字符串 */
@@ -132,6 +151,8 @@ export interface ParseResult {
   fileSize?: number
   provider?: PlayProviderId
   subtitles?: SubtitleTrack[]
+  /** Matroska 头部探测结果（音轨编码 / HDR / Dolby Vision），探测失败时为空 */
+  mediaInfo?: MediaProbe
 }
 
 export interface ParseTestResult {
@@ -503,6 +524,26 @@ export interface QrPollResult {
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
+export interface BossKeySettings {
+  enabled: boolean
+  /** Electron accelerator，如 Ctrl+Shift+B */
+  accelerator: string
+  /** 隐藏窗口时是否暂停正在播放的音视频 */
+  pauseOnHide: boolean
+}
+
+export interface BossKeyStatus {
+  enabled: boolean
+  accelerator: string
+  registered: boolean
+  error?: string
+}
+
+export interface BossKeyVisibilityEvent {
+  hidden: boolean
+  pauseOnHide: boolean
+}
+
 export interface AppSettings {
   /** 聚合搜索并发数 */
   concurrency: number
@@ -532,6 +573,10 @@ export interface AppSettings {
   filterAds?: boolean
   /** 播放时在画面上显示分辨率与码率 */
   showPlaybackStats?: boolean
+  /** 兼容性保护：检测到音轨无法解码或 HDR/Dolby Vision 片源时的处理方式 */
+  compatGuard?: 'auto' | 'prompt' | 'off'
+  /** 老板键：全局快捷键隐藏 / 恢复窗口 */
+  bossKey?: BossKeySettings
   /** 升级通道：GitHub 仓库 owner/repo，留空使用默认仓库 */
   updateRepo?: string
 }
