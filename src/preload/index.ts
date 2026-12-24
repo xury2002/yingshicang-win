@@ -1,1 +1,348 @@
-aW1wb3J0IHsgY29udGV4dEJyaWRnZSwgaXBjUmVuZGVyZXIgfSBmcm9tICdlbGVjdHJvbicKaW1wb3J0IHsgSVBDIH0gZnJvbSAnQHNoYXJlZC9pcGMnCmltcG9ydCB0eXBlIHsKICBBcHBJbmZvLAogIEFwcFNldHRpbmdzLAogIEFwcFVwZGF0ZVJlc3VsdCwKICBBdmFpbGFibGVBcHBVcGRhdGUsCiAgQm9zc0tleVN0YXR1cywKICBCb3NzS2V5VmlzaWJpbGl0eUV2ZW50LAogIExpdmVTd2l0Y2hDaGFubmVsRXZlbnQsCiAgQ2F0ZWdvcnlCdWNrZXQsCiAgQ2F0ZWdvcnlQYWdlLAogIENvbXBhbmlvblN0YXR1cywKICBDb25maWdTb3VyY2UsCiAgRGFubWFrdUFuaW1lT3B0aW9uLAogIERhbm1ha3VMb2FkUmVzdWx0LAogIERhbm1ha3VTb3VyY2UsCiAgU291cmNlUHJlc2V0SW5mbywKICBGYXZvcml0ZUl0ZW0sCiAgSGlzdG9yeUl0ZW0sCiAgSG9tZVNlY3Rpb24sCiAgTGlicmFyeVNuYXBzaG90LAogIExpdmVGYXZvcml0ZSwKICBMaXZlUmVzdWx0LAogIFNoYXJlSW5zcGVjdFJlc3VsdCwKICBTaGFyZVBheWxvYWQsCiAgTGl2ZVJlc29sdmVkLAogIExpdmVTdWJzY3JpcHRpb24sCiAgTGl2ZUhlYWx0aCwKICBOZXRkaXNrQWNjb3VudFN0YXR1cywKICBOZXRkaXNrUHJvdmlkZXJJZCwKICBQbGF5ZXJJbmZvLAogIFBhcnNlUmVzdWx0LAogIFFyTG9naW5TZXNzaW9uLAogIFFyUG9sbFJlc3VsdCwKICBTZWFyY2hPcHRpb25zLAogIFNlYXJjaFByb2dyZXNzLAogIFNlYXJjaFJlc3BvbnNlLAogIFNpdGUsCiAgU2l0ZUZhdm9yaXRlLAogIFRlc3RSZXN1bHQsCiAgVm9kRGV0YWlsCn0gZnJvbSAnQHNoYXJlZC90eXBlcycKCmNvbnN0IGFwaSA9IHsKICBpbmZvOiAoKTogUHJvbWlzZTxBcHBJbmZvPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmFwcEluZm8pLAogIGNoZWNrRm9yVXBkYXRlOiAoKTogUHJvbWlzZTxBcHBVcGRhdGVSZXN1bHQ+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuYXBwQ2hlY2tVcGRhdGUpLAogIHN0YXJ0dXBVcGRhdGU6ICgpOiBQcm9taXNlPEF2YWlsYWJsZUFwcFVwZGF0ZSB8IG51bGw+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuYXBwU3RhcnR1cFVwZGF0ZSksCiAgZGlzbWlzc1N0YXJ0dXBVcGRhdGU6ICgpOiB2b2lkID0+IGlwY1JlbmRlcmVyLnNlbmQoSVBDLmFwcERpc21pc3NTdGFydHVwVXBkYXRlKSwKICBvcGVuRXh0ZXJuYWw6ICh1cmw6IHN0cmluZyk6IFByb21pc2U8dm9pZD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5vcGVuRXh0ZXJuYWwsIHVybCksCiAgd2luZG93OiB7CiAgICBnZXRBbHdheXNPblRvcDogKCk6IFByb21pc2U8Ym9vbGVhbj4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy53aW5kb3dHZXRBbHdheXNPblRvcCksCiAgICBzZXRBbHdheXNPblRvcDogKGZsYWc6IGJvb2xlYW4pOiBQcm9taXNlPGJvb2xlYW4+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMud2luZG93U2V0QWx3YXlzT25Ub3AsIGZsYWcpLAogICAgc3luY1RoZW1lOiAocmVzb2x2ZWQ6ICdsaWdodCcgfCAnZGFyaycpOiB2b2lkID0+IGlwY1JlbmRlcmVyLnNlbmQoSVBDLndpbmRvd1N5bmNUaGVtZSwgcmVzb2x2ZWQpCiAgfSwKCiAgc2V0dGluZ3M6IHsKICAgIGdldDogKCk6IFByb21pc2U8QXBwU2V0dGluZ3M+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuc2V0dGluZ3NHZXQpLAogICAgc2V0OiAocGF0Y2g6IFBhcnRpYWw8QXBwU2V0dGluZ3M+KTogUHJvbWlzZTxBcHBTZXR0aW5ncz4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zZXR0aW5nc1NldCwgcGF0Y2gpCiAgfSwKCiAgYm9zc0tleTogewogICAgc3RhdHVzOiAoKTogUHJvbWlzZTxCb3NzS2V5U3RhdHVzPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmJvc3NLZXlTdGF0dXMpLAogICAgLyoqIOW9leWItuaWsOW/q+aNt+mUruaXtuS4tOaXtuazqOmUgOaXp+WFqOWxgOW/q+aNt+mUriAqLwogICAgc2V0U3VzcGVuZGVkOiAoc3VzcGVuZGVkOiBib29sZWFuKTogUHJvbWlzZTxCb3NzS2V5U3RhdHVzPiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmJvc3NLZXlTdXNwZW5kLCBzdXNwZW5kZWQpLAogICAgLyoqIOiAgeadv+mUrumakOiXjy/mgaLlpI3nqpflj6Pkuovku7bvvIzov5Tlm57lj5bmtojorqLpmIXlh73mlbAgKi8KICAgIG9uVmlzaWJpbGl0eUNoYW5nZTogKGNiOiAoZXZlbnQ6IEJvc3NLZXlWaXNpYmlsaXR5RXZlbnQpID0+IHZvaWQpOiAoKCkgPT4gdm9pZCkgPT4gewogICAgICBjb25zdCBsaXN0ZW5lciA9IChfZTogdW5rbm93biwgZXZlbnQ6IEJvc3NLZXlWaXNpYmlsaXR5RXZlbnQpOiB2b2lkID0+IGNiKGV2ZW50KQogICAgICBpcGNSZW5kZXJlci5vbihJUEMuYm9zc0tleVZpc2liaWxpdHksIGxpc3RlbmVyKQogICAgICByZXR1cm4gKCkgPT4gewogICAgICAgIGlwY1JlbmRlcmVyLnJlbW92ZUxpc3RlbmVyKElQQy5ib3NzS2V5VmlzaWJpbGl0eSwgbGlzdGVuZXIpCiAgICAgIH0KICAgIH0sCiAgICAvKiog5YWo5bGA5b+r5o236ZSu5YiH5o2i55u05pKt5LiK5LiA5LiqL+S4i+S4gOS4qumikemBk++8jOi/lOWbnuWPlua2iOiuoumYheWHveaVsCAqLwogICAgb25Td2l0Y2hDaGFubmVsOiAoY2I6IChldmVudDogTGl2ZVN3aXRjaENoYW5uZWxFdmVudCkgPT4gdm9pZCk6ICgoKSA9PiB2b2lkKSA9PiB7CiAgICAgIGNvbnN0IGxpc3RlbmVyID0gKF9lOiB1bmtub3duLCBldmVudDogTGl2ZVN3aXRjaENoYW5uZWxFdmVudCk6IHZvaWQgPT4gY2IoZXZlbnQpCiAgICAgIGlwY1JlbmRlcmVyLm9uKElQQy5saXZlU3dpdGNoQ2hhbm5lbCwgbGlzdGVuZXIpCiAgICAgIHJldHVybiAoKSA9PiB7CiAgICAgICAgaXBjUmVuZGVyZXIucmVtb3ZlTGlzdGVuZXIoSVBDLmxpdmVTd2l0Y2hDaGFubmVsLCBsaXN0ZW5lcikKICAgICAgfQogICAgfQogIH0sCgogIHNvdXJjZXM6IHsKICAgIGxpc3Q6ICgpOiBQcm9taXNlPENvbmZpZ1NvdXJjZVtdPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnNvdXJjZXNMaXN0KSwKICAgIGFkZDogKGlucHV0OiB7IG5hbWU/OiBzdHJpbmc7IHVybDogc3RyaW5nOyBraW5kPzogJ3VybCcgfCAnZmlsZScgfSk6IFByb21pc2U8Q29uZmlnU291cmNlPiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnNvdXJjZXNBZGQsIGlucHV0KSwKICAgIHVwZGF0ZTogKAogICAgICBpZDogc3RyaW5nLAogICAgICBwYXRjaDogUGFydGlhbDxQaWNrPENvbmZpZ1NvdXJjZSwgJ25hbWUnIHwgJ3VybCcgfCAnZW5hYmxlZCc+PgogICAgKTogUHJvbWlzZTxDb25maWdTb3VyY2U+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuc291cmNlc1VwZGF0ZSwgaWQsIHBhdGNoKSwKICAgIHJlbW92ZTogKGlkOiBzdHJpbmcpOiBQcm9taXNlPHZvaWQ+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuc291cmNlc1JlbW92ZSwgaWQpLAogICAgc3luYzogKGlkOiBzdHJpbmcpOiBQcm9taXNlPENvbmZpZ1NvdXJjZSB8IG51bGw+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuc291cmNlc1N5bmMsIGlkKSwKICAgIHN5bmNBbGw6ICgpOiBQcm9taXNlPENvbmZpZ1NvdXJjZVtdPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnNvdXJjZXNTeW5jQWxsKSwKICAgIHBpY2tGaWxlOiAoKTogUHJvbWlzZTxzdHJpbmcgfCBudWxsPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnNvdXJjZXNQaWNrRmlsZSksCiAgICBwcmVzZXRzOiAoKTogUHJvbWlzZTxTb3VyY2VQcmVzZXRJbmZvW10+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuc291cmNlc1ByZXNldHMpLAogICAgYWRkUHJlc2V0OiAoaWQ6IHN0cmluZyk6IFByb21pc2U8Q29uZmlnU291cmNlPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnNvdXJjZXNBZGRQcmVzZXQsIGlkKSwKICAgIC8qKiDlpJrku5PphY3nva7mupDvvJrliIfmjaLlvZPliY3lrZDku5Plubbph43mlrDlkIzmraUgKi8KICAgIHNldFdhcmVob3VzZTogKGlkOiBzdHJpbmcsIHVybDogc3RyaW5nKTogUHJvbWlzZTxDb25maWdTb3VyY2UgfCBudWxsPiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnNvdXJjZXNTZXRXYXJlaG91c2UsIGlkLCB1cmwpCiAgfSwKCiAgY29tcGFuaW9uOiB7CiAgICBzdGF0dXM6ICgpOiBQcm9taXNlPENvbXBhbmlvblN0YXR1cz4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5jb21wYW5pb25TdGF0dXMpLAogICAgcmVzdGFydDogKCk6IFByb21pc2U8Q29tcGFuaW9uU3RhdHVzPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmNvbXBhbmlvblJlc3RhcnQpCiAgfSwKCiAgc2l0ZXM6IHsKICAgIGxpc3Q6ICgpOiBQcm9taXNlPFNpdGVbXT4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zaXRlc0xpc3QpLAogICAgc2V0RW5hYmxlZDogKGtleTogc3RyaW5nLCBlbmFibGVkOiBib29sZWFuKTogUHJvbWlzZTx2b2lkPiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnNpdGVzU2V0RW5hYmxlZCwga2V5LCBlbmFibGVkKSwKICAgIHNldEFsbEVuYWJsZWQ6IChrZXlzOiBzdHJpbmdbXSwgZW5hYmxlZDogYm9vbGVhbik6IFByb21pc2U8dm9pZD4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zaXRlc1NldEFsbEVuYWJsZWQsIGtleXMsIGVuYWJsZWQpLAogICAgdGVzdDogKGtleTogc3RyaW5nKTogUHJvbWlzZTxUZXN0UmVzdWx0PiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnNpdGVzVGVzdCwga2V5KSwKICAgIGV4cG9ydENvbmZpZzogKCk6IFByb21pc2U8eyBjYW5jZWxlZDogYm9vbGVhbjsgZmlsZVBhdGg/OiBzdHJpbmc7IGNvdW50OiBudW1iZXIgfT4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zaXRlc0V4cG9ydENvbmZpZykKICB9LAoKICBzZWFyY2g6IHsKICAgIHJ1bjogKHdkOiBzdHJpbmcsIG9wdGlvbnM/OiBTZWFyY2hPcHRpb25zKTogUHJvbWlzZTxTZWFyY2hSZXNwb25zZT4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zZWFyY2hSdW4sIHdkLCBvcHRpb25zKSwKICAgIGNhbmNlbDogKCk6IFByb21pc2U8dm9pZD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zZWFyY2hDYW5jZWwpLAogICAgLyoqIOiuoumYhei/m+W6puS6i+S7tu+8jOi/lOWbnuWPlua2iOiuoumYheeahOWHveaVsCAqLwogICAgb25Qcm9ncmVzczogKGNiOiAocHJvZ3Jlc3M6IFNlYXJjaFByb2dyZXNzKSA9PiB2b2lkKTogKCgpID0+IHZvaWQpID0+IHsKICAgICAgY29uc3QgbGlzdGVuZXIgPSAoX2U6IHVua25vd24sIHByb2dyZXNzOiBTZWFyY2hQcm9ncmVzcyk6IHZvaWQgPT4gY2IocHJvZ3Jlc3MpCiAgICAgIGlwY1JlbmRlcmVyLm9uKElQQy5zZWFyY2hQcm9ncmVzcywgbGlzdGVuZXIpCiAgICAgIHJldHVybiAoKSA9PiB7CiAgICAgICAgaXBjUmVuZGVyZXIucmVtb3ZlTGlzdGVuZXIoSVBDLnNlYXJjaFByb2dyZXNzLCBsaXN0ZW5lcikKICAgICAgfQogICAgfQogIH0sCgogIGRldGFpbDogewogICAgZ2V0OiAoc2l0ZUtleTogc3RyaW5nLCB2b2RJZDogc3RyaW5nKTogUHJvbWlzZTxWb2REZXRhaWw+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMuZGV0YWlsR2V0LCBzaXRlS2V5LCB2b2RJZCkKICB9LAoKICBjYXRlZ29yeTogewogICAgbGlzdDogKCk6IFByb21pc2U8Q2F0ZWdvcnlCdWNrZXRbXT4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5jYXRlZ29yeUxpc3QpLAogICAgYnJvd3NlOiAoYnVja2V0OiBzdHJpbmcsIHN1YiA9ICcnLCBwYWdlID0gMSk6IFByb21pc2U8Q2F0ZWdvcnlQYWdlPiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmNhdGVnb3J5QnJvd3NlLCBidWNrZXQsIHN1YiwgcGFnZSkKICB9LAoKICBob21lOiB7CiAgICAvKiog6aaW6aG15YaF5a655L2N44CCZm9yY2U9dHJ1ZSDml7blv73nlaUgMTAg5YiG6ZKf57yT5a2Y6YeN5paw5ouJICovCiAgICBzZWN0aW9uczogKGZvcmNlID0gZmFsc2UpOiBQcm9taXNlPEhvbWVTZWN0aW9uW10+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMuaG9tZVNlY3Rpb25zLCBmb3JjZSkKICB9LAoKICBsaXZlOiB7CiAgICBsb2FkOiAoZm9yY2UgPSBmYWxzZSk6IFByb21pc2U8TGl2ZVJlc3VsdD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saXZlTG9hZCwgZm9yY2UpLAogICAgcmVzb2x2ZTogKHVybDogc3RyaW5nKTogUHJvbWlzZTxMaXZlUmVzb2x2ZWQ+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMubGl2ZVJlc29sdmUsIHVybCksCiAgICBoZWFsdGg6ICgpOiBQcm9taXNlPFJlY29yZDxzdHJpbmcsIExpdmVIZWFsdGg+PiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmxpdmVIZWFsdGgpLAogICAgcHJvYmU6ICgKICAgICAgdXJsczogc3RyaW5nW10sCiAgICAgIG9wdGlvbnM/OiB7IHRpbWVvdXQ/OiBudW1iZXI7IGZvcmNlPzogYm9vbGVhbiB9CiAgICApOiBQcm9taXNlPFJlY29yZDxzdHJpbmcsIExpdmVIZWFsdGg+PiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmxpdmVQcm9iZSwgdXJscywgb3B0aW9ucyksCiAgICBjbGVhckhlYWx0aDogKCk6IFByb21pc2U8UmVjb3JkPHN0cmluZywgTGl2ZUhlYWx0aD4+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMubGl2ZUNsZWFySGVhbHRoKSwKICAgIC8qKiDliqjmgIHnm7Tmkq3mupDorqLpmIXvvJrlnLDlnYDnlLHnlKjmiLfoh6rooYzmt7vliqDvvIzova/ku7bkuI3lhoXnva7ku7vkvZXmupAgKi8KICAgIHN1YnM6IHsKICAgICAgbGlzdDogKCk6IFByb21pc2U8TGl2ZVN1YnNjcmlwdGlvbltdPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmxpdmVTdWJzTGlzdCksCiAgICAgIGFkZDogKGlucHV0OiB7IG5hbWU/OiBzdHJpbmc7IHVybDogc3RyaW5nOyByZWZyZXNoTWludXRlcz86IG51bWJlciB9KTogUHJvbWlzZTxMaXZlU3Vic2NyaXB0aW9uPiA9PgogICAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMubGl2ZVN1YnNBZGQsIGlucHV0KSwKICAgICAgdXBkYXRlOiAoCiAgICAgICAgaWQ6IHN0cmluZywKICAgICAgICBwYXRjaDogUGFydGlhbDxQaWNrPExpdmVTdWJzY3JpcHRpb24sICduYW1lJyB8ICd1cmwnIHwgJ2VuYWJsZWQnIHwgJ3JlZnJlc2hNaW51dGVzJz4+CiAgICAgICk6IFByb21pc2U8TGl2ZVN1YnNjcmlwdGlvbiB8IG51bGw+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMubGl2ZVN1YnNVcGRhdGUsIGlkLCBwYXRjaCksCiAgICAgIHJlbW92ZTogKGlkOiBzdHJpbmcpOiBQcm9taXNlPHZvaWQ+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMubGl2ZVN1YnNSZW1vdmUsIGlkKSwKICAgICAgcmVmcmVzaDogKGlkOiBzdHJpbmcpOiBQcm9taXNlPExpdmVTdWJzY3JpcHRpb24gfCBudWxsPiA9PgogICAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMubGl2ZVN1YnNSZWZyZXNoLCBpZCksCiAgICAgIHJlZnJlc2hBbGw6ICgpOiBQcm9taXNlPExpdmVTdWJzY3JpcHRpb25bXT4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saXZlU3Vic1JlZnJlc2hBbGwpLAogICAgICBvbkNoYW5nZWQ6IChjYjogKCkgPT4gdm9pZCk6ICgoKSA9PiB2b2lkKSA9PiB7CiAgICAgICAgY29uc3QgbGlzdGVuZXIgPSAoKTogdm9pZCA9PiBjYigpCiAgICAgICAgaXBjUmVuZGVyZXIub24oSVBDLmxpdmVTdWJzQ2hhbmdlZCwgbGlzdGVuZXIpCiAgICAgICAgcmV0dXJuICgpID0+IGlwY1JlbmRlcmVyLnJlbW92ZUxpc3RlbmVyKElQQy5saXZlU3Vic0NoYW5nZWQsIGxpc3RlbmVyKQogICAgICB9CiAgICB9LAogICAgLyoqIOebtOaSrea6kOaUtuiXj++8mumikemBk+W/q+eFp+eLrOeri+S/neWtmO+8jOWIh+aNoumFjee9rua6kOS4jeS4ouWksSAqLwogICAgZmF2czogewogICAgICBsaXN0OiAoKTogUHJvbWlzZTxMaXZlRmF2b3JpdGVbXT4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saXZlRmF2c0xpc3QpLAogICAgICBhZGQ6IChpbnB1dDogewogICAgICAgIG5hbWU6IHN0cmluZwogICAgICAgIG5vdGU/OiBzdHJpbmcKICAgICAgICB1cmw/OiBzdHJpbmcKICAgICAgICBvcmlnaW5LaW5kPzogJ2NvbmZpZycgfCAnc3Vic2NyaXB0aW9uJwogICAgICAgIGNoYW5uZWxzOiBBcnJheTx7IG5hbWU6IHN0cmluZzsgdXJsOiBzdHJpbmc7IGdyb3VwOiBzdHJpbmc7IGxvZ28/OiBzdHJpbmcgfT4KICAgICAgfSk6IFByb21pc2U8TGl2ZUZhdm9yaXRlPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmxpdmVGYXZzQWRkLCBpbnB1dCksCiAgICAgIHVwZGF0ZTogKGlkOiBzdHJpbmcsIHBhdGNoOiB7IG5hbWU/OiBzdHJpbmc7IG5vdGU/OiBzdHJpbmcgfSk6IFByb21pc2U8TGl2ZUZhdm9yaXRlIHwgbnVsbD4gPT4KICAgICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmxpdmVGYXZzVXBkYXRlLCBpZCwgcGF0Y2gpLAogICAgICByZW1vdmU6IChpZDogc3RyaW5nKTogUHJvbWlzZTx2b2lkPiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmxpdmVGYXZzUmVtb3ZlLCBpZCksCiAgICAgIHJlZnJlc2g6IChpZDogc3RyaW5nKTogUHJvbWlzZTxMaXZlRmF2b3JpdGUgfCBudWxsPiA9PgogICAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMubGl2ZUZhdnNSZWZyZXNoLCBpZCksCiAgICAgIG9uQ2hhbmdlZDogKGNiOiAoKSA9PiB2b2lkKTogKCgpID0+IHZvaWQpID0+IHsKICAgICAgICBjb25zdCBsaXN0ZW5lciA9ICgpOiB2b2lkID0+IGNiKCkKICAgICAgICBpcGNSZW5kZXJlci5vbihJUEMubGl2ZUZhdnNDaGFuZ2VkLCBsaXN0ZW5lcikKICAgICAgICByZXR1cm4gKCkgPT4gaXBjUmVuZGVyZXIucmVtb3ZlTGlzdGVuZXIoSVBDLmxpdmVGYXZzQ2hhbmdlZCwgbGlzdGVuZXIpCiAgICAgIH0KICAgIH0sCiAgICAvKiog5pS26JeP5b2x6KeG56uZ54K577ya5L+d5a2Y56uZ54K55YWz6ZSu6YWN572u77yM5YiH5o2i6YWN572u5rqQ5LuN5Y+v5aSN55So5LiO5YiG5LqrICovCiAgICBzaXRlRmF2czogewogICAgICBsaXN0OiAoKTogUHJvbWlzZTxTaXRlRmF2b3JpdGVbXT4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zaXRlRmF2c0xpc3QpLAogICAgICBhZGQ6IChpbnB1dDogewogICAgICAgIGtleTogc3RyaW5nCiAgICAgICAgbmFtZTogc3RyaW5nCiAgICAgICAgdHlwZTogU2l0ZUZhdm9yaXRlWyd0eXBlJ10KICAgICAgICBhcGk6IHN0cmluZwogICAgICAgIHNvdXJjZU5hbWU/OiBzdHJpbmcKICAgICAgICBoZWFkZXI/OiBSZWNvcmQ8c3RyaW5nLCBzdHJpbmc+CiAgICAgICAgbm90ZT86IHN0cmluZwogICAgICB9KTogUHJvbWlzZTxTaXRlRmF2b3JpdGU+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuc2l0ZUZhdnNBZGQsIGlucHV0KSwKICAgICAgdXBkYXRlOiAoaWQ6IHN0cmluZywgcGF0Y2g6IHsgbmFtZT86IHN0cmluZzsgbm90ZT86IHN0cmluZyB9KTogUHJvbWlzZTxTaXRlRmF2b3JpdGUgfCBudWxsPiA9PgogICAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMuc2l0ZUZhdnNVcGRhdGUsIGlkLCBwYXRjaCksCiAgICAgIHJlbW92ZTogKGlkOiBzdHJpbmcpOiBQcm9taXNlPHZvaWQ+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuc2l0ZUZhdnNSZW1vdmUsIGlkKSwKICAgICAgb25DaGFuZ2VkOiAoY2I6ICgpID0+IHZvaWQpOiAoKCkgPT4gdm9pZCkgPT4gewogICAgICAgIGNvbnN0IGxpc3RlbmVyID0gKCk6IHZvaWQgPT4gY2IoKQogICAgICAgIGlwY1JlbmRlcmVyLm9uKElQQy5zaXRlRmF2c0NoYW5nZWQsIGxpc3RlbmVyKQogICAgICAgIHJldHVybiAoKSA9PiBpcGNSZW5kZXJlci5yZW1vdmVMaXN0ZW5lcihJUEMuc2l0ZUZhdnNDaGFuZ2VkLCBsaXN0ZW5lcikKICAgICAgfQogICAgfSwKICAgIC8qKiDliIbkuqvnoIEgLyDkupHnq6/nn63noIEgLyBKU09OIOaWh+S7tu+8mjEg5aSp5pyJ5pWI77yM5Yu+6YCJ5pS26JeP55qE56uZ54K55LiO55u05pKt5rqQ5YiG5Lqr57uZ5YW25LuW55So5oi3ICovCiAgICBzaGFyZTogewogICAgICBlbmNvZGU6IChwYXlsb2FkOiBTaGFyZVBheWxvYWQpOiBQcm9taXNlPHN0cmluZz4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zaGFyZUVuY29kZSwgcGF5bG9hZCksCiAgICAgIGJ1aWxkSnNvbjogKHBheWxvYWQ6IFNoYXJlUGF5bG9hZCk6IFByb21pc2U8c3RyaW5nPiA9PgogICAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMuc2hhcmVCdWlsZEpzb24sIHBheWxvYWQpLAogICAgICB1cGxvYWRKc29uOiAocGF5bG9hZDogU2hhcmVQYXlsb2FkKTogUHJvbWlzZTx7CiAgICAgICAgb2s6IGJvb2xlYW4KICAgICAgICBjb2RlPzogc3RyaW5nCiAgICAgICAgdXJsPzogc3RyaW5nCiAgICAgICAgZXJyb3I/OiBzdHJpbmcKICAgICAgfT4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zaGFyZVVwbG9hZEpzb24sIHBheWxvYWQpLAogICAgICBpbnNwZWN0OiAoY29kZTogc3RyaW5nKTogUHJvbWlzZTxTaGFyZUluc3BlY3RSZXN1bHQ+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMuc2hhcmVJbnNwZWN0LCBjb2RlKSwKICAgICAgaW1wb3J0OiAoCiAgICAgICAgY29kZTogc3RyaW5nLAogICAgICAgIG9wdHM/OiB7IGFwcGx5U2l0ZXM/OiBib29sZWFuIH0KICAgICAgKTogUHJvbWlzZTx7CiAgICAgICAgb2s6IGJvb2xlYW4KICAgICAgICBlcnJvcj86IHN0cmluZwogICAgICAgIGV4cGlyZWQ/OiBib29sZWFuCiAgICAgICAgc2l0ZXM6IG51bWJlcgogICAgICAgIGxpdmVTb3VyY2VzOiBudW1iZXIKICAgICAgfT4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zaGFyZUltcG9ydCwgY29kZSwgb3B0cykKICAgIH0KICB9LAoKICBsaWJyYXJ5OiB7CiAgICBnZXQ6ICgpOiBQcm9taXNlPExpYnJhcnlTbmFwc2hvdD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saWJyYXJ5R2V0KSwKICAgIHRvZ2dsZUZhdm9yaXRlOiAoaW5wdXQ6IE9taXQ8RmF2b3JpdGVJdGVtLCAnYWRkZWRBdCc+KTogUHJvbWlzZTx7IGZhdm9yaXRlZDogYm9vbGVhbiB9PiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmxpYnJhcnlUb2dnbGVGYXZvcml0ZSwgaW5wdXQpLAogICAgcmVtb3ZlRmF2b3JpdGU6IChrZXk6IHN0cmluZyk6IFByb21pc2U8dm9pZD4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saWJyYXJ5UmVtb3ZlRmF2b3JpdGUsIGtleSksCiAgICBjbGVhckZhdm9yaXRlczogKCk6IFByb21pc2U8dm9pZD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saWJyYXJ5Q2xlYXJGYXZvcml0ZXMpLAogICAgcmVjb3JkOiAoaW5wdXQ6IE9taXQ8SGlzdG9yeUl0ZW0sICd1cGRhdGVkQXQnPik6IFByb21pc2U8dm9pZD4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saWJyYXJ5UmVjb3JkLCBpbnB1dCksCiAgICAvKioga2V5IOaYr+W9kuS4gOWMlueJh+WQje+8iEhpc3RvcnlHcm91cC5rZXnvvInvvIzkvJrliKDmjonov5npg6jniYflnKjmiYDmnInmupDkuIrnmoTorrDlvZUgKi8KICAgIHJlbW92ZUhpc3Rvcnk6IChrZXk6IHN0cmluZyk6IFByb21pc2U8dm9pZD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saWJyYXJ5UmVtb3ZlSGlzdG9yeSwga2V5KSwKICAgIGNsZWFySGlzdG9yeTogKCk6IFByb21pc2U8dm9pZD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5saWJyYXJ5Q2xlYXJIaXN0b3J5KQogIH0sCgogIHBsYXllcjogewogICAgZGV0ZWN0OiAoKTogUHJvbWlzZTxQbGF5ZXJJbmZvW10+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMucGxheWVyRGV0ZWN0KSwKICAgIG9wZW46ICgKICAgICAgdXJsOiBzdHJpbmcsCiAgICAgIHRpdGxlOiBzdHJpbmcsCiAgICAgIG9wdGlvbnM/OiB7IHN0cmVhbVRva2VuPzogc3RyaW5nOyB1c2VQcm94eT86IGJvb2xlYW4gfQogICAgKTogUHJvbWlzZTx7IHBsYXllcjogc3RyaW5nOyBhcmdzOiBzdHJpbmdbXSB9PiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnBsYXllck9wZW4sIHVybCwgdGl0bGUsIG9wdGlvbnMpCiAgfSwKCiAgcGFyc2U6IHsKICAgIC8qKiDnvZHpobXlnovlnLDlnYDotbDop6PmnpDmjaLnm7Tpk77vvJvnm7Tpk77kvJrljp/moLfov5Tlm57vvIhkaXJlY3Q9dHJ1Ze+8ie+8m+e9keebmOWcsOWdgOi1sOicmOibmyvnvZHnm5jlj5bpk74gKi8KICAgIHJlc29sdmU6ICgKICAgICAgdXJsOiBzdHJpbmcsCiAgICAgIG9wdGlvbnM/OiB7IGZsYWc/OiBzdHJpbmc7IHByZWZlcj86IHN0cmluZzsgc2l0ZUtleT86IHN0cmluZyB9CiAgICApOiBQcm9taXNlPFBhcnNlUmVzdWx0PiA9PiBpcGNSZW5kZXJlci5pbnZva2UoSVBDLnBhcnNlUmVzb2x2ZSwgdXJsLCBvcHRpb25zID8/IHt9KSwKICAgIC8qKiDlsIbooqsgQ2hyb21pdW0g5oum5oiq55qE56ys5LiJ5pa5IEhMUyDmtYHliIfliLDkuLvov5vnqIvmnKzlnLAgSFRUUC8xLjEg5Luj55CGICovCiAgICBwcm94eUhsczogKHVybDogc3RyaW5nLCByZWZlcmVyPzogc3RyaW5nKTogUHJvbWlzZTxzdHJpbmc+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMucGFyc2VQcm94eUhscywgdXJsLCByZWZlcmVyKQogIH0sCgogIG5ldGRpc2s6IHsKICAgIGxpc3Q6ICgpOiBQcm9taXNlPE5ldGRpc2tBY2NvdW50U3RhdHVzW10+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMubmV0ZGlza0xpc3QpLAogICAgY2hlY2s6IChwcm92aWRlcj86IE5ldGRpc2tQcm92aWRlcklkKTogUHJvbWlzZTxOZXRkaXNrQWNjb3VudFN0YXR1c1tdPiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLm5ldGRpc2tDaGVjaywgcHJvdmlkZXIpLAogICAgcXJTdGFydDogKHByb3ZpZGVyOiBOZXRkaXNrUHJvdmlkZXJJZCk6IFByb21pc2U8UXJMb2dpblNlc3Npb24+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMubmV0ZGlza1FyU3RhcnQsIHByb3ZpZGVyKSwKICAgIHFyUG9sbDogKHNlc3Npb25JZDogc3RyaW5nKTogUHJvbWlzZTxRclBvbGxSZXN1bHQ+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMubmV0ZGlza1FyUG9sbCwgc2Vzc2lvbklkKSwKICAgIHFyQ2FuY2VsOiAoc2Vzc2lvbklkOiBzdHJpbmcpOiBQcm9taXNlPHZvaWQ+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMubmV0ZGlza1FyQ2FuY2VsLCBzZXNzaW9uSWQpLAogICAgc2V0Q3JlZGVudGlhbDogKAogICAgICBwcm92aWRlcjogTmV0ZGlza1Byb3ZpZGVySWQsCiAgICAgIGNyZWRlbnRpYWw6IHN0cmluZwogICAgKTogUHJvbWlzZTxOZXRkaXNrQWNjb3VudFN0YXR1cz4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5uZXRkaXNrU2V0Q3JlZGVudGlhbCwgcHJvdmlkZXIsIGNyZWRlbnRpYWwpLAogICAgbG9nb3V0OiAocHJvdmlkZXI6IE5ldGRpc2tQcm92aWRlcklkKTogUHJvbWlzZTxOZXRkaXNrQWNjb3VudFN0YXR1c1tdPiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLm5ldGRpc2tMb2dvdXQsIHByb3ZpZGVyKSwKICAgIGNsZWFuQ2FjaGU6ICgKICAgICAgcHJvdmlkZXI/OiBOZXRkaXNrUHJvdmlkZXJJZAogICAgKTogUHJvbWlzZTx7IHJlbW92ZWQ6IG51bWJlcjsgZXJyb3JzOiBzdHJpbmdbXSB9PiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLm5ldGRpc2tDbGVhbkNhY2hlLCBwcm92aWRlciksCiAgICBjb3B5Q29uZmlnOiAocHJvdmlkZXI6IE5ldGRpc2tQcm92aWRlcklkKTogUHJvbWlzZTx7IGxhYmVsOiBzdHJpbmc7IGxlbmd0aDogbnVtYmVyIH0+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMubmV0ZGlza0NvcHlDb25maWcsIHByb3ZpZGVyKSwKICAgIGV4cG9ydENvbmZpZzogKCk6IFByb21pc2U8eyBjYW5jZWxlZDogYm9vbGVhbjsgZmlsZVBhdGg/OiBzdHJpbmc7IGNvdW50OiBudW1iZXIgfT4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5uZXRkaXNrRXhwb3J0Q29uZmlnKSwKICAgIGltcG9ydENvbmZpZzogKCk6IFByb21pc2U8ewogICAgICBjYW5jZWxlZDogYm9vbGVhbgogICAgICBpbXBvcnRlZDogc3RyaW5nW10KICAgICAgc2tpcHBlZDogc3RyaW5nW10KICAgICAgYWNjb3VudHM6IE5ldGRpc2tBY2NvdW50U3RhdHVzW10KICAgIH0+ID0+IGlwY1JlbmRlcmVyLmludm9rZShJUEMubmV0ZGlza0ltcG9ydENvbmZpZykKICB9LAoKICBzcGlkZXI6IHsKICAgIHJlbG9hZEpzOiAoKTogUHJvbWlzZTx7IGxvYWRlZDogc3RyaW5nW10gfT4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5zcGlkZXJSZWxvYWRKcykKICB9LAoKICBkYW5tYWt1OiB7CiAgICBtYXRjaDogKGlucHV0OiB7CiAgICAgIHRpdGxlOiBzdHJpbmcKICAgICAgZXBOYW1lPzogc3RyaW5nCiAgICAgIGVwSW5kZXg/OiBudW1iZXIKICAgICAgYW5pbWVJZD86IHN0cmluZwogICAgICBzb3VyY2U/OiBEYW5tYWt1U291cmNlCiAgICB9KTogUHJvbWlzZTxEYW5tYWt1TG9hZFJlc3VsdD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5kYW5tYWt1TWF0Y2gsIGlucHV0KSwKICAgIHNlYXJjaDogKGtleXdvcmQ6IHN0cmluZyk6IFByb21pc2U8RGFubWFrdUFuaW1lT3B0aW9uW10+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMuZGFubWFrdVNlYXJjaCwga2V5d29yZCksCiAgICBsb2FkOiAoaW5wdXQ6IHsKICAgICAgc291cmNlOiBEYW5tYWt1U291cmNlCiAgICAgIGVwaXNvZGVJZDogc3RyaW5nCiAgICAgIHRpdGxlPzogc3RyaW5nCiAgICAgIGVwaXNvZGVUaXRsZT86IHN0cmluZwogICAgICBhbmltZUlkPzogc3RyaW5nCiAgICB9KTogUHJvbWlzZTxEYW5tYWt1TG9hZFJlc3VsdD4gPT4gaXBjUmVuZGVyZXIuaW52b2tlKElQQy5kYW5tYWt1TG9hZCwgaW5wdXQpLAogICAgbG9hZFVybDogKHVybDogc3RyaW5nKTogUHJvbWlzZTxEYW5tYWt1TG9hZFJlc3VsdD4gPT4KICAgICAgaXBjUmVuZGVyZXIuaW52b2tlKElQQy5kYW5tYWt1TG9hZFVybCwgdXJsKSwKICAgIHBpY2tGaWxlOiAoKTogUHJvbWlzZTxEYW5tYWt1TG9hZFJlc3VsdCB8IG51bGw+ID0+CiAgICAgIGlwY1JlbmRlcmVyLmludm9rZShJUEMuZGFubWFrdVBpY2tGaWxlKSwKICAgIHRlc3Q6IChhcGlCYXNlPzogc3RyaW5nKTogUHJvbWlzZTxUZXN0UmVzdWx0PiA9PgogICAgICBpcGNSZW5kZXJlci5pbnZva2UoSVBDLmRhbm1ha3VUZXN0LCBhcGlCYXNlKQogIH0KfQoKZXhwb3J0IHR5cGUgRGVza3RvcEFwaSA9IHR5cGVvZiBhcGkKCmNvbnRleHRCcmlkZ2UuZXhwb3NlSW5NYWluV29ybGQoJ2FwaScsIGFwaSkK
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC } from '@shared/ipc'
+import type {
+  AppInfo,
+  AppSettings,
+  AppUpdateResult,
+  AvailableAppUpdate,
+  BossKeyStatus,
+  BossKeyVisibilityEvent,
+  LiveSwitchChannelEvent,
+  CategoryBucket,
+  CategoryPage,
+  CompanionStatus,
+  ConfigSource,
+  DanmakuAnimeOption,
+  DanmakuLoadResult,
+  DanmakuSource,
+  SourcePresetInfo,
+  FavoriteItem,
+  HistoryItem,
+  HomeSection,
+  LibrarySnapshot,
+  LiveFavorite,
+  LiveResult,
+  ShareInspectResult,
+  SharePayload,
+  LiveResolved,
+  LiveSubscription,
+  LiveHealth,
+  NetdiskAccountStatus,
+  NetdiskProviderId,
+  PlayerInfo,
+  ParseResult,
+  QrLoginSession,
+  QrPollResult,
+  SearchOptions,
+  SearchProgress,
+  SearchResponse,
+  Site,
+  SiteFavorite,
+  TestResult,
+  VodDetail
+} from '@shared/types'
+
+const api = {
+  info: (): Promise<AppInfo> => ipcRenderer.invoke(IPC.appInfo),
+  checkForUpdate: (): Promise<AppUpdateResult> => ipcRenderer.invoke(IPC.appCheckUpdate),
+  startupUpdate: (): Promise<AvailableAppUpdate | null> => ipcRenderer.invoke(IPC.appStartupUpdate),
+  dismissStartupUpdate: (): void => ipcRenderer.send(IPC.appDismissStartupUpdate),
+  openExternal: (url: string): Promise<void> => ipcRenderer.invoke(IPC.openExternal, url),
+  window: {
+    getAlwaysOnTop: (): Promise<boolean> => ipcRenderer.invoke(IPC.windowGetAlwaysOnTop),
+    setAlwaysOnTop: (flag: boolean): Promise<boolean> =>
+      ipcRenderer.invoke(IPC.windowSetAlwaysOnTop, flag),
+    syncTheme: (resolved: 'light' | 'dark'): void => ipcRenderer.send(IPC.windowSyncTheme, resolved)
+  },
+
+  settings: {
+    get: (): Promise<AppSettings> => ipcRenderer.invoke(IPC.settingsGet),
+    set: (patch: Partial<AppSettings>): Promise<AppSettings> =>
+      ipcRenderer.invoke(IPC.settingsSet, patch)
+  },
+
+  bossKey: {
+    status: (): Promise<BossKeyStatus> => ipcRenderer.invoke(IPC.bossKeyStatus),
+    /** 录制新快捷键时临时注销旧全局快捷键 */
+    setSuspended: (suspended: boolean): Promise<BossKeyStatus> =>
+      ipcRenderer.invoke(IPC.bossKeySuspend, suspended),
+    /** 老板键隐藏/恢复窗口事件，返回取消订阅函数 */
+    onVisibilityChange: (cb: (event: BossKeyVisibilityEvent) => void): (() => void) => {
+      const listener = (_e: unknown, event: BossKeyVisibilityEvent): void => cb(event)
+      ipcRenderer.on(IPC.bossKeyVisibility, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.bossKeyVisibility, listener)
+      }
+    },
+    /** 全局快捷键切换直播上一个/下一个频道，返回取消订阅函数 */
+    onSwitchChannel: (cb: (event: LiveSwitchChannelEvent) => void): (() => void) => {
+      const listener = (_e: unknown, event: LiveSwitchChannelEvent): void => cb(event)
+      ipcRenderer.on(IPC.liveSwitchChannel, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.liveSwitchChannel, listener)
+      }
+    }
+  },
+
+  sources: {
+    list: (): Promise<ConfigSource[]> => ipcRenderer.invoke(IPC.sourcesList),
+    add: (input: { name?: string; url: string; kind?: 'url' | 'file' }): Promise<ConfigSource> =>
+      ipcRenderer.invoke(IPC.sourcesAdd, input),
+    update: (
+      id: string,
+      patch: Partial<Pick<ConfigSource, 'name' | 'url' | 'enabled'>>
+    ): Promise<ConfigSource> => ipcRenderer.invoke(IPC.sourcesUpdate, id, patch),
+    remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.sourcesRemove, id),
+    sync: (id: string): Promise<ConfigSource | null> => ipcRenderer.invoke(IPC.sourcesSync, id),
+    syncAll: (): Promise<ConfigSource[]> => ipcRenderer.invoke(IPC.sourcesSyncAll),
+    pickFile: (): Promise<string | null> => ipcRenderer.invoke(IPC.sourcesPickFile),
+    presets: (): Promise<SourcePresetInfo[]> => ipcRenderer.invoke(IPC.sourcesPresets),
+    addPreset: (id: string): Promise<ConfigSource> => ipcRenderer.invoke(IPC.sourcesAddPreset, id),
+    /** 多仓配置源：切换当前子仓并重新同步 */
+    setWarehouse: (id: string, url: string): Promise<ConfigSource | null> =>
+      ipcRenderer.invoke(IPC.sourcesSetWarehouse, id, url)
+  },
+
+  companion: {
+    status: (): Promise<CompanionStatus> => ipcRenderer.invoke(IPC.companionStatus),
+    restart: (): Promise<CompanionStatus> => ipcRenderer.invoke(IPC.companionRestart)
+  },
+
+  sites: {
+    list: (): Promise<Site[]> => ipcRenderer.invoke(IPC.sitesList),
+    setEnabled: (key: string, enabled: boolean): Promise<void> =>
+      ipcRenderer.invoke(IPC.sitesSetEnabled, key, enabled),
+    setAllEnabled: (keys: string[], enabled: boolean): Promise<void> =>
+      ipcRenderer.invoke(IPC.sitesSetAllEnabled, keys, enabled),
+    test: (key: string): Promise<TestResult> => ipcRenderer.invoke(IPC.sitesTest, key),
+    exportConfig: (): Promise<{ canceled: boolean; filePath?: string; count: number }> =>
+      ipcRenderer.invoke(IPC.sitesExportConfig)
+  },
+
+  search: {
+    run: (wd: string, options?: SearchOptions): Promise<SearchResponse> =>
+      ipcRenderer.invoke(IPC.searchRun, wd, options),
+    cancel: (): Promise<void> => ipcRenderer.invoke(IPC.searchCancel),
+    /** 订阅进度事件，返回取消订阅的函数 */
+    onProgress: (cb: (progress: SearchProgress) => void): (() => void) => {
+      const listener = (_e: unknown, progress: SearchProgress): void => cb(progress)
+      ipcRenderer.on(IPC.searchProgress, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.searchProgress, listener)
+      }
+    }
+  },
+
+  detail: {
+    get: (siteKey: string, vodId: string): Promise<VodDetail> =>
+      ipcRenderer.invoke(IPC.detailGet, siteKey, vodId)
+  },
+
+  category: {
+    list: (): Promise<CategoryBucket[]> => ipcRenderer.invoke(IPC.categoryList),
+    browse: (bucket: string, sub = '', page = 1): Promise<CategoryPage> =>
+      ipcRenderer.invoke(IPC.categoryBrowse, bucket, sub, page)
+  },
+
+  home: {
+    /** 首页内容位。force=true 时忽略 10 分钟缓存重新拉 */
+    sections: (force = false): Promise<HomeSection[]> =>
+      ipcRenderer.invoke(IPC.homeSections, force)
+  },
+
+  live: {
+    load: (force = false): Promise<LiveResult> => ipcRenderer.invoke(IPC.liveLoad, force),
+    resolve: (url: string): Promise<LiveResolved> => ipcRenderer.invoke(IPC.liveResolve, url),
+    health: (): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveHealth),
+    probe: (
+      urls: string[],
+      options?: { timeout?: number; force?: boolean }
+    ): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveProbe, urls, options),
+    clearHealth: (): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveClearHealth),
+    /** 动态直播源订阅：地址由用户自行添加，软件不内置任何源 */
+    subs: {
+      list: (): Promise<LiveSubscription[]> => ipcRenderer.invoke(IPC.liveSubsList),
+      add: (input: { name?: string; url: string; refreshMinutes?: number }): Promise<LiveSubscription> =>
+        ipcRenderer.invoke(IPC.liveSubsAdd, input),
+      update: (
+        id: string,
+        patch: Partial<Pick<LiveSubscription, 'name' | 'url' | 'enabled' | 'refreshMinutes'>>
+      ): Promise<LiveSubscription | null> => ipcRenderer.invoke(IPC.liveSubsUpdate, id, patch),
+      remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.liveSubsRemove, id),
+      refresh: (id: string): Promise<LiveSubscription | null> =>
+        ipcRenderer.invoke(IPC.liveSubsRefresh, id),
+      refreshAll: (): Promise<LiveSubscription[]> => ipcRenderer.invoke(IPC.liveSubsRefreshAll),
+      onChanged: (cb: () => void): (() => void) => {
+        const listener = (): void => cb()
+        ipcRenderer.on(IPC.liveSubsChanged, listener)
+        return () => ipcRenderer.removeListener(IPC.liveSubsChanged, listener)
+      }
+    },
+    /** 直播源收藏：频道快照独立保存，切换配置源不丢失 */
+    favs: {
+      list: (): Promise<LiveFavorite[]> => ipcRenderer.invoke(IPC.liveFavsList),
+      add: (input: {
+        name: string
+        note?: string
+        url?: string
+        originKind?: 'config' | 'subscription'
+        channels: Array<{ name: string; url: string; group: string; logo?: string }>
+      }): Promise<LiveFavorite> => ipcRenderer.invoke(IPC.liveFavsAdd, input),
+      update: (id: string, patch: { name?: string; note?: string }): Promise<LiveFavorite | null> =>
+        ipcRenderer.invoke(IPC.liveFavsUpdate, id, patch),
+      remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.liveFavsRemove, id),
+      refresh: (id: string): Promise<LiveFavorite | null> =>
+        ipcRenderer.invoke(IPC.liveFavsRefresh, id),
+      onChanged: (cb: () => void): (() => void) => {
+        const listener = (): void => cb()
+        ipcRenderer.on(IPC.liveFavsChanged, listener)
+        return () => ipcRenderer.removeListener(IPC.liveFavsChanged, listener)
+      }
+    },
+    /** 收藏影视站点：保存站点关键配置，切换配置源仍可复用与分享 */
+    siteFavs: {
+      list: (): Promise<SiteFavorite[]> => ipcRenderer.invoke(IPC.siteFavsList),
+      add: (input: {
+        key: string
+        name: string
+        type: SiteFavorite['type']
+        api: string
+        sourceName?: string
+        header?: Record<string, string>
+        note?: string
+      }): Promise<SiteFavorite> => ipcRenderer.invoke(IPC.siteFavsAdd, input),
+      update: (id: string, patch: { name?: string; note?: string }): Promise<SiteFavorite | null> =>
+        ipcRenderer.invoke(IPC.siteFavsUpdate, id, patch),
+      remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.siteFavsRemove, id),
+      onChanged: (cb: () => void): (() => void) => {
+        const listener = (): void => cb()
+        ipcRenderer.on(IPC.siteFavsChanged, listener)
+        return () => ipcRenderer.removeListener(IPC.siteFavsChanged, listener)
+      }
+    },
+    /** 分享码 / 云端短码 / JSON 文件：1 天有效，勾选收藏的站点与直播源分享给其他用户 */
+    share: {
+      encode: (payload: SharePayload): Promise<string> => ipcRenderer.invoke(IPC.shareEncode, payload),
+      buildJson: (payload: SharePayload): Promise<string> =>
+        ipcRenderer.invoke(IPC.shareBuildJson, payload),
+      uploadJson: (payload: SharePayload): Promise<{
+        ok: boolean
+        code?: string
+        url?: string
+        error?: string
+      }> => ipcRenderer.invoke(IPC.shareUploadJson, payload),
+      inspect: (code: string): Promise<ShareInspectResult> => ipcRenderer.invoke(IPC.shareInspect, code),
+      import: (
+        code: string,
+        opts?: { applySites?: boolean }
+      ): Promise<{
+        ok: boolean
+        error?: string
+        expired?: boolean
+        sites: number
+        liveSources: number
+      }> => ipcRenderer.invoke(IPC.shareImport, code, opts)
+    }
+  },
+
+  library: {
+    get: (): Promise<LibrarySnapshot> => ipcRenderer.invoke(IPC.libraryGet),
+    toggleFavorite: (input: Omit<FavoriteItem, 'addedAt'>): Promise<{ favorited: boolean }> =>
+      ipcRenderer.invoke(IPC.libraryToggleFavorite, input),
+    removeFavorite: (key: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.libraryRemoveFavorite, key),
+    clearFavorites: (): Promise<void> => ipcRenderer.invoke(IPC.libraryClearFavorites),
+    record: (input: Omit<HistoryItem, 'updatedAt'>): Promise<void> =>
+      ipcRenderer.invoke(IPC.libraryRecord, input),
+    /** key 是归一化片名（HistoryGroup.key），会删掉这部片在所有源上的记录 */
+    removeHistory: (key: string): Promise<void> => ipcRenderer.invoke(IPC.libraryRemoveHistory, key),
+    clearHistory: (): Promise<void> => ipcRenderer.invoke(IPC.libraryClearHistory)
+  },
+
+  player: {
+    detect: (): Promise<PlayerInfo[]> => ipcRenderer.invoke(IPC.playerDetect),
+    open: (
+      url: string,
+      title: string,
+      options?: { streamToken?: string; useProxy?: boolean }
+    ): Promise<{ player: string; args: string[] }> =>
+      ipcRenderer.invoke(IPC.playerOpen, url, title, options)
+  },
+
+  parse: {
+    /** 网页型地址走解析换直链；直链会原样返回（direct=true）；网盘地址走蜘蛛+网盘取链 */
+    resolve: (
+      url: string,
+      options?: { flag?: string; prefer?: string; siteKey?: string }
+    ): Promise<ParseResult> => ipcRenderer.invoke(IPC.parseResolve, url, options ?? {}),
+    /** 将被 Chromium 拦截的第三方 HLS 流切到主进程本地 HTTP/1.1 代理 */
+    proxyHls: (url: string, referer?: string): Promise<string> =>
+      ipcRenderer.invoke(IPC.parseProxyHls, url, referer)
+  },
+
+  netdisk: {
+    list: (): Promise<NetdiskAccountStatus[]> => ipcRenderer.invoke(IPC.netdiskList),
+    check: (provider?: NetdiskProviderId): Promise<NetdiskAccountStatus[]> =>
+      ipcRenderer.invoke(IPC.netdiskCheck, provider),
+    qrStart: (provider: NetdiskProviderId): Promise<QrLoginSession> =>
+      ipcRenderer.invoke(IPC.netdiskQrStart, provider),
+    qrPoll: (sessionId: string): Promise<QrPollResult> =>
+      ipcRenderer.invoke(IPC.netdiskQrPoll, sessionId),
+    qrCancel: (sessionId: string): Promise<void> =>
+      ipcRenderer.invoke(IPC.netdiskQrCancel, sessionId),
+    setCredential: (
+      provider: NetdiskProviderId,
+      credential: string
+    ): Promise<NetdiskAccountStatus> =>
+      ipcRenderer.invoke(IPC.netdiskSetCredential, provider, credential),
+    logout: (provider: NetdiskProviderId): Promise<NetdiskAccountStatus[]> =>
+      ipcRenderer.invoke(IPC.netdiskLogout, provider),
+    cleanCache: (
+      provider?: NetdiskProviderId
+    ): Promise<{ removed: number; errors: string[] }> =>
+      ipcRenderer.invoke(IPC.netdiskCleanCache, provider),
+    copyConfig: (provider: NetdiskProviderId): Promise<{ label: string; length: number }> =>
+      ipcRenderer.invoke(IPC.netdiskCopyConfig, provider),
+    exportConfig: (): Promise<{ canceled: boolean; filePath?: string; count: number }> =>
+      ipcRenderer.invoke(IPC.netdiskExportConfig),
+    importConfig: (): Promise<{
+      canceled: boolean
+      imported: string[]
+      skipped: string[]
+      accounts: NetdiskAccountStatus[]
+    }> => ipcRenderer.invoke(IPC.netdiskImportConfig)
+  },
+
+  spider: {
+    reloadJs: (): Promise<{ loaded: string[] }> => ipcRenderer.invoke(IPC.spiderReloadJs)
+  },
+
+  danmaku: {
+    match: (input: {
+      title: string
+      epName?: string
+      epIndex?: number
+      animeId?: string
+      source?: DanmakuSource
+    }): Promise<DanmakuLoadResult> => ipcRenderer.invoke(IPC.danmakuMatch, input),
+    search: (keyword: string): Promise<DanmakuAnimeOption[]> =>
+      ipcRenderer.invoke(IPC.danmakuSearch, keyword),
+    load: (input: {
+      source: DanmakuSource
+      episodeId: string
+      title?: string
+      episodeTitle?: string
+      animeId?: string
+    }): Promise<DanmakuLoadResult> => ipcRenderer.invoke(IPC.danmakuLoad, input),
+    loadUrl: (url: string): Promise<DanmakuLoadResult> =>
+      ipcRenderer.invoke(IPC.danmakuLoadUrl, url),
+    pickFile: (): Promise<DanmakuLoadResult | null> =>
+      ipcRenderer.invoke(IPC.danmakuPickFile),
+    test: (apiBase?: string): Promise<TestResult> =>
+      ipcRenderer.invoke(IPC.danmakuTest, apiBase)
+  }
+}
+
+export type DesktopApi = typeof api
+
+contextBridge.exposeInMainWorld('api', api)
