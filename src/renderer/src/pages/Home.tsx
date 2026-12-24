@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
-import type { AppSettings, Vod } from '@shared/types'
+import { createPortal } from 'react-dom'
+import type { AppSettings, Site, SiteFavorite, Vod } from '@shared/types'
 import { Link } from 'react-router-dom'
 import { EmptyState } from '@/components/EmptyState'
 import { VodCard } from '@/components/VodCard'
@@ -34,13 +35,18 @@ interface HomeSourcePointerDrag {
   pointerId: number
   startX: number
   startY: number
+  /** 按下时指针相对 chip 左上角的偏移，保证浮层跟手不跳变 */
+  grabX: number
+  grabY: number
   dragging: boolean
 }
 
 interface HomeSourceDragVisual {
   key: string
-  offset: number
-  action: 'pin' | 'disable'
+  /** 浮层左上角视口坐标，完全跟随鼠标 */
+  x: number
+  y: number
+  action: 'reorder' | 'favorite' | 'delete'
   armed: boolean
 }
 
@@ -81,15 +87,47 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [layoutControlsOpen, setLayoutControlsOpen] = useState(false)
+  const [siteFavs, setSiteFavs] = useState<SiteFavorite[]>([])
   const [switching, setSwitching] = useState(false)
   const [exportingSources, setExportingSources] = useState(false)
   const [sourceDragVisual, setSourceDragVisual] = useState<HomeSourceDragVisual | null>(null)
+  /** 拖拽中实时预览的排序顺序（key 列表）；松手后清空，回落到 settings.homeSiteOrder */
+  const [previewOrder, setPreviewOrder] = useState<string[] | null>(null)
+  const previewOrderRef = useRef<string[] | null>(null)
+  /** FLIP 动画：记录每个 chip 在顺序变化前的位置 */
+  const chipRectsRef = useRef<Map<string, DOMRect>>(new Map())
   const [disablingSourceKey, setDisablingSourceKey] = useState('')
   const [pinningSourceKey, setPinningSourceKey] = useState('')
   const sourceDragRef = useRef<HomeSourcePointerDrag | null>(null)
+  const sourceChipsRef = useRef<HTMLDivElement>(null)
+  const favDropRef = useRef<HTMLDivElement>(null)
+  const delDropRef = useRef<HTMLDivElement>(null)
   const suppressSourceClickRef = useRef(false)
   const sourceDisableTimerRef = useRef<number | null>(null)
   const sourcePinTimerRef = useRef<number | null>(null)
+  const dragRafRef = useRef<number | null>(null)
+  const pendingPointerRef = useRef<{ x: number; y: number } | null>(null)
+  /** 全局指针监听指向的最新处理函数，避免依赖会被重排/置为 pointer-events:none 的 DOM 节点捕获 */
+  const dragHandlersRef = useRef<{
+    move: (e: PointerEvent) => void
+    up: (e: PointerEvent) => void
+    cancel: (e: PointerEvent) => void
+  } | null>(null)
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => dragHandlersRef.current?.move(e)
+    const onUp = (e: PointerEvent) => dragHandlersRef.current?.up(e)
+    const onCancel = (e: PointerEvent) => dragHandlersRef.current?.cancel(e)
+    window.addEventListener('pointermove', onMove, true)
+    window.addEventListener('pointerup', onUp, true)
+    window.addEventListener('pointercancel', onCancel, true)
+    return () => {
+      window.removeEventListener('pointermove', onMove, true)
+      window.removeEventListener('pointerup', onUp, true)
+      window.removeEventListener('pointercancel', onCancel, true)
+      if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current)
+    }
+  }, [])
 
   useEffect(
     () => () => {
@@ -386,45 +424,304 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
     }
   }
 
+  // 收藏站点：独立保存，切换配置源后仍可在分享中心勾选分享
+  useEffect(() => {
+    const api = window.api?.live?.siteFavs
+    if (!api) return
+    void api.list().then(setSiteFavs).catch(() => undefined)
+    return api.onChanged(() => {
+      void api.list().then(setSiteFavs).catch(() => undefined)
+    })
+  }, [])
+
+  const siteFavKey = (s: Pick<Site, 'key' | 'api'>): string => `${s.key}::${s.api}`
+  const siteFavKeys = useMemo(() => new Set(siteFavs.map(siteFavKey)), [siteFavs])
+
+  /** 拖到左侧收藏框：收藏该来源站点；已收藏则提示，不做取消 */
+  async function favoriteHomeSource(key: string): Promise<void> {
+    const api = window.api?.live?.siteFavs
+    const s = sites.find((site) => site.key === key)
+    if (!api || !s) return
+    const fp = siteFavKey(s)
+    if (siteFavKeys.has(fp)) {
+      notify(`「${s.name}」已在收藏站点中`, 'info')
+      return
+    }
+    try {
+      await api.add({
+        key: s.key,
+        name: s.name,
+        type: s.type,
+        api: s.api,
+        ...(s.sourceName ? { sourceName: s.sourceName } : {}),
+        ...(s.header ? { header: s.header } : {})
+      })
+      setSiteFavs(await api.list())
+      notify(`已收藏站点「${s.name}」，左上角已加星标，可在「收藏与历史 → 站点与分享」勾选分享`, 'success')
+    } catch (err) {
+      notify(`收藏站点失败：${(err as Error).message}`, 'danger')
+    }
+  }
+
+  /** 把 key 插入到顺序列表的指定位置 */
+  function reorderList(keys: string[], key: string, insertAt: number): string[] {
+    const remaining = keys.filter((k) => k !== key)
+    const next = [...remaining]
+    next.splice(Math.max(0, Math.min(insertAt, remaining.length)), 0, key)
+    return next
+  }
+
+  /** FLIP 第一步：重排前先归位并记录各 chip 的布局位置（先批量写、再批量读，避免布局抖动） */
+  function captureChipRects(): void {
+    const container = sourceChipsRef.current
+    if (!container) return
+    const els = Array.from(container.querySelectorAll<HTMLElement>('[data-site-key]'))
+    els.forEach((el) => {
+      el.style.transition = 'none'
+      el.style.transform = ''
+    })
+    const map = new Map<string, DOMRect>()
+    els.forEach((el) => {
+      const key = el.dataset.siteKey
+      if (key) map.set(key, el.getBoundingClientRect())
+    })
+    chipRectsRef.current = map
+  }
+
+  /** 清理 FLIP 留在 chip 上的内联样式 */
+  function clearChipInlineStyles(): void {
+    sourceChipsRef.current?.querySelectorAll<HTMLElement>('[data-site-key]').forEach((el) => {
+      el.style.transition = ''
+      el.style.transform = ''
+    })
+  }
+
+  /** FLIP 第二步：DOM 顺序变化后，把其它 chip 从旧位置平滑挤到新位置 */
+  useLayoutEffect(() => {
+    const prev = chipRectsRef.current
+    if (!prev.size) {
+      clearChipInlineStyles()
+      return
+    }
+    const container = sourceChipsRef.current
+    if (!container) return
+    const els = Array.from(container.querySelectorAll<HTMLElement>('[data-site-key]'))
+    // 先一次性读取所有新位置，再统一写入 transform，避免读写交替触发多次强制布局
+    const deltas: Array<{ el: HTMLElement; dx: number; dy: number }> = []
+    els.forEach((el) => {
+      const key = el.dataset.siteKey
+      if (!key) return
+      const old = prev.get(key)
+      if (!old || el.classList.contains('is-placeholder')) {
+        el.style.transition = ''
+        el.style.transform = ''
+        return
+      }
+      const now = el.getBoundingClientRect()
+      const dx = old.left - now.left
+      const dy = old.top - now.top
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) {
+        el.style.transition = ''
+        el.style.transform = ''
+        return
+      }
+      deltas.push({ el, dx, dy })
+    })
+    deltas.forEach(({ el, dx, dy }) => {
+      el.style.transition = 'none'
+      el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`
+    })
+    if (deltas.length) {
+      requestAnimationFrame(() => {
+        deltas.forEach(({ el }) => {
+          el.style.transition = 'transform 200ms cubic-bezier(0.2, 0, 0, 1)'
+          el.style.transform = ''
+        })
+      })
+    }
+    chipRectsRef.current = new Map()
+  }, [previewOrder])
+
+  /** 松手后把预览顺序持久化到 homeSiteOrder */
+  async function commitHomeOrder(next: string[], movedKey: string): Promise<void> {
+    const current = orderedHomeSupportedSites.map((s) => s.key)
+    if (next.every((k, idx) => k === current[idx])) return
+    setPinningSourceKey(movedKey)
+    if (sourcePinTimerRef.current !== null) window.clearTimeout(sourcePinTimerRef.current)
+    sourcePinTimerRef.current = window.setTimeout(() => {
+      setPinningSourceKey('')
+      sourcePinTimerRef.current = null
+    }, 420)
+    try {
+      await updateSettings({ homeSiteOrder: next })
+      const name = sites.find((site) => site.key === movedKey)?.name ?? '该来源'
+      notify(`${name} 已调整位置`, 'success')
+    } catch (err) {
+      if (sourcePinTimerRef.current !== null) window.clearTimeout(sourcePinTimerRef.current)
+      sourcePinTimerRef.current = null
+      setPinningSourceKey('')
+      notify(`调整位置失败：${(err as Error).message}`, 'danger')
+    }
+  }
+
+  /** 根据指针坐标找到最近的其它来源 chip，返回目标 key 与插入位置 */
+  function findReorderDrop(
+    x: number,
+    y: number,
+    draggedKey: string,
+    keys: string[]
+  ): { targetKey: string; insertAt: number } | null {
+    const container = sourceChipsRef.current
+    if (!container) return null
+    let best: { key: string; cx: number; cy: number; height: number } | null = null
+    let bestDist = Infinity
+    container.querySelectorAll<HTMLElement>('[data-site-key]').forEach((btn) => {
+      const key = btn.dataset.siteKey
+      if (!key || key === draggedKey) return
+      const rect = btn.getBoundingClientRect()
+      const cx = rect.left + rect.width / 2
+      const cy = rect.top + rect.height / 2
+      const dist = Math.hypot(x - cx, y - cy)
+      if (dist < bestDist) {
+        bestDist = dist
+        best = { key, cx, cy, height: rect.height }
+      }
+    })
+    if (!best || bestDist > 120) return null
+    const target = best as { key: string; cx: number; cy: number; height: number }
+    const remaining = keys.filter((k) => k !== draggedKey)
+    const targetIndex = remaining.indexOf(target.key)
+    if (targetIndex < 0) return null
+    // 同一行按水平方向、跨行按垂直方向决定插入到目标之前或之后；
+    // 中心附近留死区并沿用上一帧相对位置，避免在临界点来回抖动
+    let after: boolean
+    if (Math.abs(y - target.cy) <= target.height * 0.8) {
+      if (Math.abs(x - target.cx) <= 10) {
+        const prevOrder = previewOrderRef.current
+        const prevSelf = prevOrder ? prevOrder.indexOf(draggedKey) : -1
+        const prevTarget = prevOrder ? prevOrder.indexOf(target.key) : -1
+        after = prevSelf >= 0 && prevTarget >= 0 ? prevSelf > prevTarget : x > target.cx
+      } else {
+        after = x > target.cx
+      }
+    } else {
+      after = y > target.cy
+    }
+    return { targetKey: target.key, insertAt: after ? targetIndex + 1 : targetIndex }
+  }
+
+  function hitDropZone(x: number, y: number, el: HTMLDivElement | null): boolean {
+    if (!el) return false
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return false
+    const pad = 26
+    return x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad
+  }
+
+  function dropActionAt(x: number, y: number): 'favorite' | 'delete' | null {
+    if (hitDropZone(x, y, favDropRef.current)) return 'favorite'
+    if (hitDropZone(x, y, delDropRef.current)) return 'delete'
+    return null
+  }
+
   function onHomeSourcePointerDown(event: ReactPointerEvent<HTMLButtonElement>, key: string): void {
     if (event.pointerType !== 'mouse' || event.button !== 0 || switching || disablingSourceKey) return
+    const rect = event.currentTarget.getBoundingClientRect()
     sourceDragRef.current = {
       key,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
+      grabX: event.clientX - rect.left,
+      grabY: event.clientY - rect.top,
       dragging: false
     }
-    event.currentTarget.setPointerCapture(event.pointerId)
+    previewOrderRef.current = null
+    pendingPointerRef.current = null
+    // 不使用 setPointerCapture：被拖 chip 会变成 is-placeholder(pointer-events:none)
+    // 且 React 会按新顺序移动该 DOM 节点，都会隐式释放 capture，导致「卡住 / 松手掉不下去」。
+    // 改由 window 全局监听 pointermove / pointerup / pointercancel 接管。
+    event.preventDefault()
   }
 
-  function onHomeSourcePointerMove(event: ReactPointerEvent<HTMLButtonElement>): void {
+  /** 每帧最多执行一次拖拽计算，避免高频 pointermove 反复触发强制布局而卡顿 */
+  function flushDragFrame(): void {
     const drag = sourceDragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    const deltaX = event.clientX - drag.startX
-    const deltaY = event.clientY - drag.startY
-    const verticalGesture = Math.abs(deltaY) >= 8 && Math.abs(deltaY) > Math.abs(deltaX) * 1.15
-    const dragging = drag.dragging || verticalGesture
+    const point = pendingPointerRef.current
+    if (!drag || !point) return
+    const deltaX = point.x - drag.startX
+    const deltaY = point.y - drag.startY
+    const moved = Math.abs(deltaY) >= 6 || Math.abs(deltaX) >= 6
+    const dragging = drag.dragging || moved
     if (!dragging) return
-    event.preventDefault()
     sourceDragRef.current = { ...drag, dragging: true }
+
+    const dropAction = dropActionAt(point.x, point.y)
+    const baseKeys = previewOrderRef.current ?? orderedHomeSupportedSites.map((s) => s.key)
+    const reorder = dropAction ? null : findReorderDrop(point.x, point.y, drag.key, baseKeys)
+
+    // 拖到下方收藏/删除框时把列表收回到原始顺序，避免留下残留的挤开位置
+    if (dropAction) {
+      if (previewOrderRef.current !== null) {
+        previewOrderRef.current = null
+        setPreviewOrder(null)
+      }
+    } else if (reorder) {
+      const next = reorderList(baseKeys, drag.key, reorder.insertAt)
+      if (next.some((k, idx) => k !== baseKeys[idx])) {
+        captureChipRects()
+        previewOrderRef.current = next
+        setPreviewOrder(next)
+      }
+    }
+
+    const action: HomeSourceDragVisual['action'] = dropAction ?? 'reorder'
+    const armed = Boolean(dropAction) || Boolean(reorder)
     setSourceDragVisual({
       key: drag.key,
-      offset: Math.max(-64, Math.min(deltaY, 64)),
-      action: deltaY < 0 ? 'pin' : 'disable',
-      armed: Math.abs(deltaY) >= 54
+      x: point.x - drag.grabX,
+      y: point.y - drag.grabY,
+      action,
+      armed
     })
   }
 
-  function onHomeSourcePointerUp(event: ReactPointerEvent<HTMLButtonElement>): void {
+  function onHomeSourcePointerMove(event: PointerEvent): void {
     const drag = sourceDragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
+    event.preventDefault()
+    pendingPointerRef.current = { x: event.clientX, y: event.clientY }
+    if (dragRafRef.current === null) {
+      dragRafRef.current = requestAnimationFrame(() => {
+        dragRafRef.current = null
+        flushDragFrame()
+      })
+    }
+  }
+
+  function onHomeSourcePointerUp(event: PointerEvent): void {
+    const drag = sourceDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    // 先把最后一帧补算完，保证松手瞬间的落点判定准确
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current)
+      dragRafRef.current = null
+    }
+    pendingPointerRef.current = { x: event.clientX, y: event.clientY }
+    flushDragFrame()
+
     const deltaX = event.clientX - drag.startX
     const deltaY = event.clientY - drag.startY
-    const verticalGesture = Math.abs(deltaY) >= 8 && Math.abs(deltaY) > Math.abs(deltaX) * 1.15
-    const didDrag = drag.dragging || verticalGesture
+    const moved = Math.abs(deltaY) >= 6 || Math.abs(deltaX) >= 6
+    const didDrag = drag.dragging || moved
+    const finalPreview = previewOrderRef.current
     sourceDragRef.current = null
+    previewOrderRef.current = null
+    pendingPointerRef.current = null
     setSourceDragVisual(null)
+    setPreviewOrder(null)
+    chipRectsRef.current = new Map()
+    clearChipInlineStyles()
     if (!didDrag) return
 
     event.preventDefault()
@@ -433,22 +730,52 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
       suppressSourceClickRef.current = false
     }, 0)
 
-    if (deltaY <= -54) {
-      void pinHomeSource(drag.key)
+    // 拖到下方左侧五角星：收藏站点
+    const dropAction = dropActionAt(event.clientX, event.clientY)
+    if (dropAction === 'favorite') {
+      void favoriteHomeSource(drag.key)
       return
     }
-    if (deltaY < 54) return
-    setDisablingSourceKey(drag.key)
-    if (sourceDisableTimerRef.current !== null) window.clearTimeout(sourceDisableTimerRef.current)
-    sourceDisableTimerRef.current = window.setTimeout(() => {
-      void disableHomeSource(drag.key)
-    }, 180)
+    // 拖到下方右侧垃圾桶：删除（停用）来源
+    if (dropAction === 'delete') {
+      setDisablingSourceKey(drag.key)
+      if (sourceDisableTimerRef.current !== null) window.clearTimeout(sourceDisableTimerRef.current)
+      sourceDisableTimerRef.current = window.setTimeout(() => {
+        void disableHomeSource(drag.key)
+      }, 180)
+      return
+    }
+    // 松手提交实时排序结果
+    if (finalPreview) {
+      void commitHomeOrder(finalPreview, drag.key)
+      return
+    }
+    // 向上拖出来源区域：置顶
+    if (deltaY <= -54 && Math.abs(deltaY) >= Math.abs(deltaX)) {
+      void pinHomeSource(drag.key)
+    }
   }
 
-  function onHomeSourcePointerCancel(event: ReactPointerEvent<HTMLButtonElement>): void {
+  function onHomeSourcePointerCancel(event: PointerEvent): void {
     if (sourceDragRef.current?.pointerId !== event.pointerId) return
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current)
+      dragRafRef.current = null
+    }
     sourceDragRef.current = null
+    previewOrderRef.current = null
+    pendingPointerRef.current = null
     setSourceDragVisual(null)
+    setPreviewOrder(null)
+    chipRectsRef.current = new Map()
+    clearChipInlineStyles()
+  }
+
+  // 每次渲染同步最新处理函数给全局监听
+  dragHandlersRef.current = {
+    move: onHomeSourcePointerMove,
+    up: onHomeSourcePointerUp,
+    cancel: onHomeSourcePointerCancel
   }
 
   function onHomeSourceClick(event: ReactMouseEvent<HTMLButtonElement>, key: string): void {
@@ -658,7 +985,7 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
                 选择首页来源
               </div>
               <div className="fs-12 text-3">
-                点选来源即可切换；按住向上拖动并松开可置顶，向下拖动并松开可停用。
+                点选来源即可切换；按住向上下左右拖动可调整位置，拖到下方左侧收藏、右侧删除。
               </div>
             </div>
             <div className="home-source-picker-actions">
@@ -684,52 +1011,70 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
               ) : null}
             </div>
           </div>
-          <div className="chips home-source-chips" style={{ marginTop: 10 }}>
-            {orderedHomeSupportedSites.map((s) => {
-              const active = s.key === selectedKey
-              const isDragging = sourceDragVisual?.key === s.key
-              const isDropArmed = isDragging && sourceDragVisual.armed && sourceDragVisual.action === 'disable'
-              const isPinArmed = isDragging && sourceDragVisual.armed && sourceDragVisual.action === 'pin'
-              const isDisabling = disablingSourceKey === s.key
-              const isPinning = pinningSourceKey === s.key
-              return (
-                <button
-                  key={s.key}
-                  type="button"
-                  className={`chip home-source-chip${active ? ' active' : ''}${isDragging ? ' is-dragging' : ''}${isDropArmed ? ' is-drop-armed' : ''}${isPinArmed ? ' is-pin-armed' : ''}${isDisabling ? ' is-disabling' : ''}${isPinning ? ' is-pinning' : ''}`}
-                  disabled={switching || isDisabling}
-                  title="按住向上拖动可置顶，向下拖动可停用此来源"
-                  aria-label={`${s.name}，向上拖动可置顶，向下拖动可停用`}
-                  style={isDragging ? { transform: `translate3d(0, ${sourceDragVisual.offset}px, 0) scale(${sourceDragVisual.armed ? 0.96 : 1})` } : undefined}
-                  onPointerDown={(event) => onHomeSourcePointerDown(event, s.key)}
-                  onPointerMove={onHomeSourcePointerMove}
-                  onPointerUp={onHomeSourcePointerUp}
-                  onPointerCancel={onHomeSourcePointerCancel}
-                  onClick={(event) => onHomeSourceClick(event, s.key)}
-                >
-                  {active ? <Icon name="check" size={12} /> : null}
-                  {s.name}
-                </button>
-              )
-            })}
+          <div className="chips home-source-chips" ref={sourceChipsRef} style={{ marginTop: 10 }}>
+            {(previewOrder ?? orderedHomeSupportedSites.map((s) => s.key))
+              .map((key) => orderedHomeSupportedSites.find((s) => s.key === key))
+              .filter((s): s is Site => Boolean(s))
+              .map((s) => {
+                const active = s.key === selectedKey
+                const isDragging = sourceDragVisual?.key === s.key
+                const isDisabling = disablingSourceKey === s.key
+                const isPinning = pinningSourceKey === s.key
+                const faved = siteFavKeys.has(siteFavKey(s))
+                return (
+                  <button
+                    key={s.key}
+                    data-site-key={s.key}
+                    type="button"
+                    className={`chip home-source-chip${active ? ' active' : ''}${isDragging ? ' is-placeholder' : ''}${isDisabling ? ' is-disabling' : ''}${isPinning ? ' is-pinning' : ''}`}
+                    disabled={switching || isDisabling}
+                    title="按住向上下左右拖动可调整位置，拖到下方左侧收藏、右侧删除"
+                    aria-label={`${s.name}，按住可向上下左右拖动调整位置，拖到下方左侧收藏或右侧删除`}
+                    onPointerDown={(event) => onHomeSourcePointerDown(event, s.key)}
+                    onClick={(event) => onHomeSourceClick(event, s.key)}
+                  >
+                    {faved ? (
+                      <span className="home-site-fav-badge" title="已收藏站点" aria-label="已收藏站点">
+                        ★
+                      </span>
+                    ) : null}
+                    {active ? <Icon name="check" size={12} /> : null}
+                    {s.name}
+                  </button>
+                )
+              })}
             {!homeSupportedSites.length ? (
               <span className="fs-12 text-3">暂无可用影视源，请先到「影视源」页启用。</span>
             ) : null}
           </div>
           <div
-            className={`home-source-disable-hint${sourceDragVisual ? ' is-visible' : ''}${sourceDragVisual?.armed && sourceDragVisual.action === 'disable' ? ' is-armed' : ''}${sourceDragVisual?.armed && sourceDragVisual.action === 'pin' ? ' is-pin-armed' : ''}`}
+            className={`home-source-dropbar${sourceDragVisual ? ' is-visible' : ''}`}
             aria-live="polite"
             aria-hidden={!sourceDragVisual}
           >
-            <Icon
-              name={sourceDragVisual?.action === 'pin' ? (sourceDragVisual.armed ? 'pin' : 'arrow-up') : sourceDragVisual?.armed ? 'trash' : 'arrow-down'}
-              size={14}
-            />
-            <span>
-              {sourceDragVisual?.action === 'pin'
-                ? sourceDragVisual.armed ? '松开即可将此来源置顶' : '继续向上拖动，松开即可置顶'
-                : sourceDragVisual?.armed ? '松开即可停用此来源' : '继续向下拖动，松开即可停用'}
-            </span>
+            <div
+              ref={favDropRef}
+              className={`home-source-dropzone is-fav${sourceDragVisual?.armed && sourceDragVisual.action === 'favorite' ? ' is-armed' : ''}`}
+            >
+              <Icon name="star" size={26} />
+              <span>收藏</span>
+            </div>
+            <div
+              ref={delDropRef}
+              className={`home-source-dropzone is-del${sourceDragVisual?.armed && sourceDragVisual.action === 'delete' ? ' is-armed' : ''}`}
+            >
+              <Icon name="trash" size={26} />
+              <span>删除</span>
+            </div>
+            <div className="home-source-dropbar-tip">
+              {sourceDragVisual?.action === 'favorite'
+                ? '松开即可收藏此站点'
+                : sourceDragVisual?.action === 'delete' && sourceDragVisual.armed
+                  ? '松开即可删除此来源'
+                  : sourceDragVisual?.action === 'reorder' && sourceDragVisual.armed
+                    ? '松开即可调整位置'
+                    : '拖到左侧收藏 · 拖到右侧删除'}
+            </div>
           </div>
         </div>
       ) : null}
@@ -813,7 +1158,7 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
                     选择首页来源
                   </button>
                 ) : (
-                  <Link className="btn btn-primary" to="/sites">
+                  <Link className="btn btn-primary" to="/settings?tab=sources#site-manager">
                     前往影视源
                   </Link>
                 )
@@ -946,6 +1291,29 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
           ) : null}
         </>
       )}
+      {sourceDragVisual
+        ? createPortal(
+            <div
+              className={`home-source-ghost${sourceDragVisual.action === 'favorite' && sourceDragVisual.armed ? ' is-fav' : ''}${sourceDragVisual.action === 'delete' && sourceDragVisual.armed ? ' is-del' : ''}`}
+              style={{ left: sourceDragVisual.x, top: sourceDragVisual.y }}
+            >
+              {(() => {
+                const s = orderedHomeSupportedSites.find((site) => site.key === sourceDragVisual.key)
+                if (!s) return null
+                const faved = siteFavKeys.has(siteFavKey(s))
+                const active = s.key === selectedKey
+                return (
+                  <span className="chip home-source-chip is-ghost">
+                    {faved ? <span className="home-site-fav-badge">★</span> : null}
+                    {active ? <Icon name="check" size={12} /> : null}
+                    {s.name}
+                  </span>
+                )
+              })()}
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   )
 }

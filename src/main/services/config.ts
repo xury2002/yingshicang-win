@@ -503,6 +503,7 @@ export function parseConfig(rawInput: unknown, ctx: SiteNormalizeContext): Parse
   }
 
   return {
+    sourceId: ctx.sourceId,
     name: String(raw.name ?? ext.name ?? ctx.sourceName ?? '未命名配置'),
     notice: raw.notice ? String(raw.notice) : undefined,
     sites,

@@ -254,15 +254,31 @@ export async function subscriptionSnapshot(): Promise<SubscriptionSnapshot> {
 
   for (const sub of subs) {
     if (!sub.enabled) continue
+    const sourceId = `subscription:${sub.id}`
     const hit = cache[sub.id]
     if (!hit?.channels?.length) {
       if (sub.error) {
-        sources.push({ name: sub.name, url: sub.url, channels: 0, error: sub.error })
+        sources.push({
+          id: sourceId,
+          name: sub.name,
+          url: sub.url,
+          channels: 0,
+          error: sub.error,
+          kind: 'subscription',
+          subscriptionId: sub.id
+        })
       }
       continue
     }
-    for (const ch of hit.channels) channels.push({ ...ch, source: sub.name })
-    sources.push({ name: sub.name, url: sub.url, channels: hit.channels.length })
+    for (const ch of hit.channels) channels.push({ ...ch, source: sub.name, sourceId })
+    sources.push({
+      id: sourceId,
+      name: sub.name,
+      url: sub.url,
+      channels: hit.channels.length,
+      kind: 'subscription',
+      subscriptionId: sub.id
+    })
   }
   return { channels, sources }
 }

@@ -1,8 +1,9 @@
-import type { LiveChannelEntry, LiveHealth, LiveSubscription } from '@shared/types'
+import type { LiveChannelEntry, LiveFavorite, LiveHealth, LiveSubscription } from '@shared/types'
 import { isHttpUrl, isRoomUrl, roomPlatform } from '@shared/liveUrl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/icons'
+import { Switch } from '@/components/Switch'
 import { useApp } from '@/store/useApp'
 import { createArt } from '@/utils/artplayer'
 import { useScrollMemory } from '@/utils/useScrollMemory'
@@ -11,7 +12,24 @@ import { useScrollMemory } from '@/utils/useScrollMemory'
 const savedLiveUi = {
   group: '',
   kw: '',
-  showDead: false
+  showDead: false,
+  source: 'all',
+  managerCollapsed: false,
+  showSourceSearch: false
+}
+
+interface LiveSourceRow {
+  id: string
+  name: string
+  note?: string
+  kind: 'config' | 'subscription' | 'favorite'
+  url: string
+  channels: number
+  error?: string
+  enabled: boolean
+  ownerName?: string
+  subscription?: LiveSubscription
+  favorite?: LiveFavorite
 }
 
 type HealthMap = Record<string, LiveHealth>
@@ -87,10 +105,12 @@ export function Live(): JSX.Element {
   const liveLoading = useApp((s) => s.liveLoading)
   const loadLive = useApp((s) => s.loadLive)
   const settings = useApp((s) => s.settings)
+  const updateSettings = useApp((s) => s.updateSettings)
   const notify = useApp((s) => s.notify)
 
   const [group, setGroup] = useState<string>(() => savedLiveUi.group)
   const [kw, setKw] = useState(() => savedLiveUi.kw)
+  const [selectedSourceId, setSelectedSourceId] = useState<string>(() => savedLiveUi.source || 'all')
   const [picked, setPicked] = useState<LiveChannelEntry | null>(null)
   const [lineIndex, setLineIndex] = useState(0)
   // 每点一次频道就加一，用来触发「把播放器拉回视野」那个 effect。
@@ -112,6 +132,17 @@ export function Live(): JSX.Element {
   const [subUrlDraft, setSubUrlDraft] = useState('')
   const [subIntervalDraft, setSubIntervalDraft] = useState('60')
   const [addingSub, setAddingSub] = useState(false)
+
+  // 合并后的直播源管理面板：折叠 / 搜索 / 编辑名称备注
+  const [managerCollapsed, setManagerCollapsed] = useState(() => savedLiveUi.managerCollapsed)
+  const [showSourceSearch, setShowSourceSearch] = useState(() => savedLiveUi.showSourceSearch)
+  const [sourceKw, setSourceKw] = useState('')
+  const [favorites, setFavorites] = useState<LiveFavorite[]>([])
+  const [editingSourceId, setEditingSourceId] = useState<string | null>(null)
+  const [editNameDraft, setEditNameDraft] = useState('')
+  const [editNoteDraft, setEditNoteDraft] = useState('')
+  const [editIntervalDraft, setEditIntervalDraft] = useState('60')
+  const [savingEdit, setSavingEdit] = useState(false)
 
   /** 已经交给主进程探过的地址，避免每次切分组都重探一遍 */
   const warmedRef = useRef<Set<string>>(new Set())
@@ -146,13 +177,34 @@ export function Live(): JSX.Element {
     })
   }, [reloadSubscriptions, loadLive])
 
+  const reloadFavorites = useCallback(async (): Promise<LiveFavorite[]> => {
+    try {
+      const list = await window.api.live.favs.list()
+      setFavorites(list)
+      return list
+    } catch (err) {
+      notify(`读取直播源收藏失败：${(err as Error).message}`, 'danger')
+      return []
+    }
+  }, [notify])
+
+  useEffect(() => {
+    void reloadFavorites()
+    return window.api.live.favs.onChanged(() => {
+      void reloadFavorites()
+      void loadLive(true)
+    })
+  }, [reloadFavorites, loadLive])
+
   const rawGroups = live?.groups ?? []
 
   useEffect(() => {
     savedLiveUi.group = group
     savedLiveUi.kw = kw
     savedLiveUi.showDead = showDead
-  }, [group, kw, showDead])
+    savedLiveUi.managerCollapsed = managerCollapsed
+    savedLiveUi.showSourceSearch = showSourceSearch
+  }, [group, kw, showDead, managerCollapsed, showSourceSearch])
 
   useScrollMemory('live:main', '.app-content', Boolean(live?.total))
   useScrollMemory('live:groups', '.live-group-list', Boolean(live?.total))
@@ -172,23 +224,95 @@ export function Live(): JSX.Element {
    */
   const mergedPool = useMemo(() => {
     const map = new Map<string, LiveChannelEntry>()
-    const add = (name: string, groupName: string, url: string, source: string): void => {
+    const add = (name: string, groupName: string, url: string, source: string, sourceId?: string): void => {
       const key = name.trim()
       if (!key || !url) return
       const existing = map.get(key)
       if (existing) {
-        if (!existing.urls.some((u) => u.url === url)) existing.urls.push({ url, source })
+        if (!existing.urls.some((u) => u.url === url)) {
+          existing.urls.push({ url, source, ...(sourceId ? { sourceId } : {}) })
+        }
       } else {
-        map.set(key, { name: key, group: groupName, urls: [{ url, source }] })
+        map.set(key, { name: key, group: groupName, urls: [{ url, source, ...(sourceId ? { sourceId } : {}) }] })
       }
     }
     for (const g of rawGroups) {
       for (const c of g.channels) {
-        for (const u of c.urls) add(c.name, c.group, u.url, u.source)
+        for (const u of c.urls) add(c.name, c.group, u.url, u.source, u.sourceId)
       }
     }
     return [...map.values()]
   }, [rawGroups])
+
+  const sourceRows = useMemo<LiveSourceRow[]>(() => {
+    const meta = settings?.liveSourceMeta ?? {}
+    const configRows: LiveSourceRow[] = (live?.sources ?? [])
+      .filter((s) => s.kind !== 'subscription' && s.kind !== 'favorite')
+      .map((s) => {
+        const id = s.id || `config:${s.url}`
+        return {
+          id,
+          name: meta[id]?.name || s.name,
+          note: meta[id]?.note,
+          kind: 'config',
+          url: s.url,
+          channels: s.channels,
+          error: s.error,
+          enabled: !s.disabled,
+          ownerName: s.configSourceName
+        }
+      })
+    const subRows: LiveSourceRow[] = subscriptions.map((sub) => {
+      const stat = (live?.sources ?? []).find((s) => s.subscriptionId === sub.id || s.url === sub.url)
+      const id = `subscription:${sub.id}`
+      return {
+        id,
+        name: meta[id]?.name || sub.name,
+        note: meta[id]?.note,
+        kind: 'subscription',
+        url: sub.url,
+        channels: stat?.channels ?? sub.channelCount ?? 0,
+        error: stat?.error ?? sub.error,
+        enabled: sub.enabled,
+        subscription: sub
+      }
+    })
+    const favoriteRows: LiveSourceRow[] = favorites.map((fav) => {
+      const id = `favorite:${fav.id}`
+      return {
+        id,
+        name: fav.name,
+        note: fav.note,
+        kind: 'favorite',
+        url: fav.url,
+        channels: fav.channels.length,
+        enabled: true,
+        favorite: fav
+      }
+    })
+    // 收藏源置顶，切换配置源后依然稳稳排在最前
+    return [...favoriteRows, ...configRows, ...subRows]
+  }, [live, subscriptions, favorites, settings?.liveSourceMeta])
+
+  // 选择单个直播源时只保留该源的线路；选择「全部源」时保持聚合结果
+  const sourcePool = useMemo(() => {
+    if (selectedSourceId === 'all') return mergedPool
+    return mergedPool
+      .map((c) => ({ ...c, urls: c.urls.filter((u) => u.sourceId === selectedSourceId) }))
+      .filter((c) => c.urls.length > 0)
+  }, [mergedPool, selectedSourceId])
+
+  useEffect(() => {
+    if (selectedSourceId === 'all') return
+    const row = sourceRows.find((r) => r.id === selectedSourceId)
+    if (!row || !row.enabled) setSelectedSourceId('all')
+  }, [sourceRows, selectedSourceId])
+
+  useEffect(() => {
+    savedLiveUi.source = selectedSourceId
+    setPicked(null)
+    setLineIndex(0)
+  }, [selectedSourceId])
 
   /** 央视 / 地方卫视 / 其他频道三类，聚合各地同名频道 */
   const categoryGroups = useMemo(() => {
@@ -197,13 +321,13 @@ export function Live(): JSX.Element {
       satellite: [],
       other: []
     }
-    for (const c of mergedPool) buckets[categoryOf(c.name, c.group)].push(c)
+    for (const c of sourcePool) buckets[categoryOf(c.name, c.group)].push(c)
     return [
       { name: 'cctv', label: '央视', channels: buckets.cctv },
       { name: 'satellite', label: '地方卫视', channels: buckets.satellite },
       { name: 'other', label: '其他频道', channels: buckets.other }
     ]
-  }, [mergedPool])
+  }, [sourcePool])
 
   // 默认落在「央视」；保留会话内选中的分类
   useEffect(() => {
@@ -214,9 +338,9 @@ export function Live(): JSX.Element {
   const channels = useMemo(() => {
     const word = kw.trim().toLowerCase()
     const base = word
-      ? mergedPool.filter((c) => c.name.toLowerCase().includes(word))
+      ? sourcePool.filter((c) => c.name.toLowerCase().includes(word))
       : group === 'all'
-        ? mergedPool
+        ? sourcePool
         : categoryGroups.find((g) => g.name === group)?.channels ?? []
     // 按实测最快延迟排序；未测的排在已测通的后面
     return [...base].sort((a, b) => {
@@ -227,7 +351,7 @@ export function Live(): JSX.Element {
       if (bm === undefined) return -1
       return am - bm
     })
-  }, [mergedPool, categoryGroups, group, kw, health])
+  }, [sourcePool, categoryGroups, group, kw, health])
 
   /** 某条线路的体检结果，用来在切线路的 chip 上打点 */
   const urlHealth = useCallback(
@@ -399,6 +523,8 @@ export function Live(): JSX.Element {
   /** 点频道：按实测速度挑最快的线路，没测过就先当场测速 */
   const play = useCallback(
     async (channel: LiveChannelEntry): Promise<void> => {
+      // 点击任意频道后自动收起直播源管理，给下方直播界面留出空间
+      setManagerCollapsed(true)
       setPicked(channel)
       setPickSeq((n) => n + 1)
 
@@ -528,6 +654,169 @@ export function Live(): JSX.Element {
     [reloadSubscriptions, loadLive, notify]
   )
 
+  const toggleLiveSource = useCallback(
+    async (row: LiveSourceRow, next: boolean): Promise<void> => {
+      try {
+        if (row.kind === 'config') {
+          const current = useApp.getState().settings?.liveDisabledSourceUrls ?? []
+          const nextList = next
+            ? current.filter((u) => u !== row.url)
+            : [...new Set([...current, row.url])]
+          await updateSettings({ liveDisabledSourceUrls: nextList })
+          await loadLive(true)
+          notify(next ? `已启用直播源「${row.name}」` : `已停用直播源「${row.name}」`, 'success')
+        } else if (row.subscription) {
+          await updateLiveSubscription(row.subscription.id, { enabled: next })
+        }
+      } catch (err) {
+        notify(`切换直播源失败：${(err as Error).message}`, 'danger')
+      }
+    },
+    [updateSettings, loadLive, notify, updateLiveSubscription]
+  )
+
+  /** 手动删除直播源：配置源加入已删除列表，订阅/收藏直接移除 */
+  const deleteLiveSource = useCallback(
+    async (row: LiveSourceRow): Promise<void> => {
+      try {
+        if (row.kind === 'config') {
+          const current = useApp.getState().settings?.liveRemovedSourceUrls ?? []
+          await updateSettings({ liveRemovedSourceUrls: [...new Set([...current, row.url])] })
+          await loadLive(true)
+        } else if (row.subscription) {
+          await removeLiveSubscription(row.subscription)
+        } else if (row.favorite) {
+          await window.api.live.favs.remove(row.favorite.id)
+          await reloadFavorites()
+          await loadLive(true)
+        }
+        if (selectedSourceId === row.id) setSelectedSourceId('all')
+        notify(`已删除直播源「${row.name}」`, 'success')
+      } catch (err) {
+        notify(`删除直播源失败：${(err as Error).message}`, 'danger')
+      }
+    },
+    [updateSettings, loadLive, removeLiveSubscription, reloadFavorites, notify, selectedSourceId]
+  )
+
+  /** 恢复此前被删除或失败自动清理的配置源直播源 */
+  const restoreRemovedSources = useCallback(async (): Promise<void> => {
+    try {
+      await updateSettings({ liveRemovedSourceUrls: [] })
+      await loadLive(true)
+      notify('已恢复此前删除的直播源，失效的源会再次自动清理', 'success')
+    } catch (err) {
+      notify(`恢复直播源失败：${(err as Error).message}`, 'danger')
+    }
+  }, [updateSettings, loadLive, notify])
+
+  /** 收藏一个直播源：从当前聚合频道里取出该源的频道快照，独立保存 */
+  const favoriteLiveSource = useCallback(
+    async (row: LiveSourceRow): Promise<void> => {
+      const channels = mergedPool.flatMap((c) =>
+        c.urls
+          .filter((u) => u.sourceId === row.id)
+          .map((u) => ({ name: c.name, url: u.url, group: c.group, ...(c.logo ? { logo: c.logo } : {}) }))
+      )
+      if (!channels.length) {
+        notify('这个直播源还没有可用的频道，暂时无法收藏', 'warn')
+        return
+      }
+      try {
+        await window.api.live.favs.add({
+          name: row.name,
+          ...(row.note ? { note: row.note } : {}),
+          url: row.url,
+          originKind: row.kind === 'subscription' ? 'subscription' : 'config',
+          channels
+        })
+        await reloadFavorites()
+        await loadLive(true)
+        notify(`已收藏「${row.name}」（${channels.length} 条线路），切换配置源也不会丢失`, 'success')
+      } catch (err) {
+        notify(`收藏直播源失败：${(err as Error).message}`, 'danger')
+      }
+    },
+    [mergedPool, reloadFavorites, loadLive, notify]
+  )
+
+  const refreshFavoriteSource = useCallback(
+    async (fav: LiveFavorite): Promise<void> => {
+      try {
+        await window.api.live.favs.refresh(fav.id)
+        await reloadFavorites()
+        await loadLive(true)
+        notify(`已刷新收藏「${fav.name}」`, 'success')
+      } catch (err) {
+        notify(`刷新收藏失败：${(err as Error).message}`, 'danger')
+      }
+    },
+    [reloadFavorites, loadLive, notify]
+  )
+
+  const startEditSource = useCallback((row: LiveSourceRow): void => {
+    setEditingSourceId(row.id)
+    setEditNameDraft(row.name)
+    setEditNoteDraft(row.note ?? '')
+    setEditIntervalDraft(String(row.subscription?.refreshMinutes ?? 60))
+  }, [])
+
+  const saveEditSource = useCallback(
+    async (row: LiveSourceRow): Promise<void> => {
+      const name = editNameDraft.trim()
+      const note = editNoteDraft.trim()
+      setSavingEdit(true)
+      try {
+        if (row.kind === 'favorite' && row.favorite) {
+          await window.api.live.favs.update(row.favorite.id, { name: name || row.name, note })
+          await reloadFavorites()
+        } else {
+          const meta = { ...(useApp.getState().settings?.liveSourceMeta ?? {}) }
+          meta[row.id] = { ...(name ? { name } : {}), ...(note ? { note } : {}) }
+          await updateSettings({ liveSourceMeta: meta })
+          if (row.kind === 'subscription' && row.subscription) {
+            const patch: Partial<Pick<LiveSubscription, 'name' | 'refreshMinutes'>> = {
+              refreshMinutes: Number(editIntervalDraft) || row.subscription.refreshMinutes
+            }
+            if (name) patch.name = name
+            await window.api.live.subs.update(row.subscription.id, patch)
+            await reloadSubscriptions()
+          }
+        }
+        await loadLive(true)
+        setEditingSourceId(null)
+        notify(`已保存「${name || row.name}」的名称与备注`, 'success')
+      } catch (err) {
+        notify(`保存直播源信息失败：${(err as Error).message}`, 'danger')
+      } finally {
+        setSavingEdit(false)
+      }
+    },
+    [
+      editNameDraft,
+      editNoteDraft,
+      editIntervalDraft,
+      reloadFavorites,
+      reloadSubscriptions,
+      updateSettings,
+      loadLive,
+      notify
+    ]
+  )
+
+  /** 按搜索词过滤源列表 */
+  const filteredSourceRows = useMemo(() => {
+    const word = sourceKw.trim().toLowerCase()
+    if (!word) return sourceRows
+    return sourceRows.filter(
+      (r) =>
+        r.name.toLowerCase().includes(word) ||
+        (r.note ?? '').toLowerCase().includes(word) ||
+        (r.ownerName ?? '').toLowerCase().includes(word) ||
+        r.url.toLowerCase().includes(word)
+    )
+  }, [sourceRows, sourceKw])
+
   // 把播放器拉回视野。频道多的时候（「地方频道」一个分组就有 247 个），
   // 点列表靠下的频道时播放器早就滚出屏幕了，不拉回来就只看得到声音。
   // block:'nearest' 在播放器本来就在视野里时不做任何滚动，所以不用自己算可见性。
@@ -555,11 +844,11 @@ export function Live(): JSX.Element {
     await window.api.live.clearHealth()
     warmedRef.current = new Set()
     setHealth({})
-    const list = mergedPool.slice(0, 120)
+    const list = sourcePool.slice(0, 120)
     notify(`正在连接测速 ${list.length} 个频道（${CONNECT_TIMEOUT}s 超时）…`, 'info')
     await warm(list, true)
     notify('连接测速完成，已按速度排序', 'success')
-  }, [mergedPool, warm, notify])
+  }, [sourcePool, warm, notify])
 
   /**
    * 判定不可用 = 所有能探的线路都探过且全挂、又没有房间号线路可试。
@@ -581,8 +870,9 @@ export function Live(): JSX.Element {
 
   const shown = showDead ? channels : visible
 
-  const failed = live?.sources.filter((s) => s.error) ?? []
-  const channelCount = mergedPool.length
+  const failed = live?.sources.filter((s) => s.error && !s.disabled) ?? []
+  const channelCount = sourcePool.length
+  const enabledSourceCount = sourceRows.filter((r) => r.enabled).length
 
   return (
     <div className="page">
@@ -623,137 +913,346 @@ export function Live(): JSX.Element {
         </div>
       </div>
 
-      <section className="panel live-subscription-panel">
-        <div className="live-subscription-head">
-          <div>
-            <div className="live-subscription-title">动态直播源订阅</div>
+      <section className={`panel live-source-panel${managerCollapsed ? ' is-collapsed' : ''}`}>
+        <div className="live-source-head">
+          <div className="live-source-heading">
+            <div className="live-subscription-title">直播源管理</div>
             <div className="text-3 fs-12">
-              添加你自己的动态 m3u / txt 地址，可定时自动刷新；本软件不提供或内置任何直播源。
-            </div>
-            <div className="text-3 fs-12">
-              可填写 iptv-api / iptv-checker 等工具生成的订阅地址。刷新成功后频道会并入直播列表并参与连接测速。
+              配置源导入、动态订阅与收藏的直播源都汇总于此；点选“全部源”或单个源切换频道列表。
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={subsRefreshAll || subsLoading || !subscriptions.some((s) => s.enabled)}
-            onClick={() => void refreshAllLiveSubscriptions()}
-          >
-            {subsRefreshAll ? <span className="spin" /> : <Icon name="refresh" size={13} />}
-            全部刷新
-          </button>
+          <div className="live-source-tools">
+            <span className="text-3 fs-12">
+              已启用 {enabledSourceCount} / {sourceRows.length} 个源 · 已收藏 {favorites.length} 个
+            </span>
+            <button
+              type="button"
+              className={`btn btn-ghost btn-sm${showSourceSearch ? ' is-on' : ''}`}
+              onClick={() => {
+                setShowSourceSearch((v) => !v)
+                setManagerCollapsed(false)
+              }}
+              title="展开或隐藏直播源搜索"
+            >
+              <Icon name="search" size={13} />
+              搜索
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setManagerCollapsed((v) => !v)}
+              title={managerCollapsed ? '展开直播源管理' : '收起管理面板，给下方直播界面留空间'}
+            >
+              <Icon name={managerCollapsed ? 'chevron-right' : 'chevron-left'} size={13} />
+              {managerCollapsed ? '展开' : '收起'}
+            </button>
+          </div>
         </div>
 
-        <div className="live-subscription-form">
-          <input
-            className="input live-subscription-name"
-            placeholder="名称（可选）"
-            value={subNameDraft}
-            onChange={(e) => setSubNameDraft(e.target.value)}
-          />
-          <input
-            className="input grow"
-            type="url"
-            placeholder="粘贴你自己的 m3u / txt 订阅地址（http:// 或 https://）"
-            value={subUrlDraft}
-            onChange={(e) => setSubUrlDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void addLiveSubscription()
-            }}
-          />
-          <label className="live-subscription-interval">
-            <span>每</span>
-            <input
-              className="input"
-              type="number"
-              min={1}
-              max={1440}
-              step={1}
-              value={subIntervalDraft}
-              onChange={(e) => setSubIntervalDraft(e.target.value)}
-              aria-label="自动刷新间隔分钟"
-            />
-            <span>分钟</span>
-          </label>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={addingSub || !subUrlDraft.trim()}
-            onClick={() => void addLiveSubscription()}
-          >
-            {addingSub ? <span className="spin" /> : <Icon name="plus" size={13} />}
-            添加订阅
-          </button>
-        </div>
-
-        <div className="live-subscription-list">
-          {subsLoading && !subscriptions.length ? (
-            <div className="field-hint">正在读取订阅…</div>
-          ) : subscriptions.length ? (
-            subscriptions.map((sub) => (
-              <div className={`live-subscription-row${sub.enabled ? '' : ' is-disabled'}`} key={sub.id}>
-                <label className="live-subscription-enabled">
-                  <input
-                    type="checkbox"
-                    checked={sub.enabled}
-                    onChange={(e) => void updateLiveSubscription(sub.id, { enabled: e.target.checked })}
-                    aria-label={`${sub.enabled ? '停用' : '启用'}${sub.name}`}
-                  />
-                  <span className="live-subscription-name truncate" title={sub.name}>{sub.name}</span>
-                </label>
-                <span className="live-subscription-url mono truncate" title={sub.url}>{sub.url}</span>
-                <label className="live-subscription-interval live-subscription-row-interval">
-                  <span>每</span>
-                  <select
-                    className="input"
-                    value={sub.refreshMinutes}
-                    onChange={(e) => void updateLiveSubscription(sub.id, { refreshMinutes: Number(e.target.value) })}
-                    aria-label={`${sub.name}自动刷新间隔`}
-                  >
-                    {[...new Set([sub.refreshMinutes, 1, 5, 15, 30, 60, 120, 360, 720, 1440])]
-                      .sort((a, b) => a - b)
-                      .map((minutes) => (
-                        <option key={minutes} value={minutes}>{minutes}</option>
-                      ))}
-                  </select>
-                  <span>分钟</span>
-                </label>
-                <span className="live-subscription-status text-3 fs-12">
-                  {sub.error
-                    ? <span className="text-danger" title={sub.error}>刷新失败：{sub.error}</span>
-                    : `${sub.channelCount ?? 0} 个频道`}
-                  <span className="live-subscription-last">
-                    {sub.lastAt ? ` · ${new Date(sub.lastAt).toLocaleString()}` : ' · 尚未成功刷新'}
+        {!managerCollapsed ? (
+          <div className="live-source-body">
+            {showSourceSearch ? (
+              <div className="live-source-search">
+                <div className="search-box">
+                  <span className="search-icon">
+                    <Icon name="search" size={14} />
                   </span>
-                </span>
-                <div className="live-subscription-actions">
+                  <input
+                    placeholder="搜索直播源名称 / 备注 / 归属 / 地址"
+                    value={sourceKw}
+                    onChange={(e) => setSourceKw(e.target.value)}
+                  />
+                </div>
+                {sourceKw ? (
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    disabled={!sub.enabled || subsRefreshing.includes(sub.id)}
-                    onClick={() => void refreshLiveSubscription(sub.id)}
-                    title="立即刷新"
-                  >
-                    {subsRefreshing.includes(sub.id) ? <span className="spin" /> : <Icon name="refresh" size={13} />}
-                    刷新
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => void removeLiveSubscription(sub)}
-                    title="移除此订阅"
+                    onClick={() => setSourceKw('')}
+                    title="清空搜索"
                   >
                     <Icon name="close" size={13} />
-                    移除
                   </button>
-                </div>
+                ) : null}
               </div>
-            ))
-          ) : (
-            <div className="field-hint">还没有动态订阅。添加你自己的地址后，频道会在成功刷新后出现在下方列表。</div>
-          )}
-        </div>
+            ) : null}
+
+            <div className="live-source-list">
+              <button
+                type="button"
+                className={`live-source-row live-source-all${selectedSourceId === 'all' ? ' active' : ''}`}
+                onClick={() => setSelectedSourceId('all')}
+              >
+                <span className="live-source-radio" aria-hidden="true" />
+                <span className="live-source-main">
+                  <span className="live-source-name">全部源</span>
+                  <span className="text-3 fs-12">合并所有已启用的直播源</span>
+                </span>
+                <span className="live-source-count">{mergedPool.length} 个频道</span>
+              </button>
+              {filteredSourceRows.map((row) => {
+                const active = selectedSourceId === row.id
+                const refreshing =
+                  row.kind === 'subscription' && row.subscription
+                    ? subsRefreshing.includes(row.subscription.id)
+                    : false
+                const editing = editingSourceId === row.id
+                return (
+                  <div
+                    className={`live-source-row${active ? ' active' : ''}${row.enabled ? '' : ' is-disabled'}${editing ? ' is-editing' : ''}`}
+                    key={row.id}
+                  >
+                    <button
+                      type="button"
+                      className="live-source-pick"
+                      disabled={!row.enabled}
+                      onClick={() => setSelectedSourceId(row.id)}
+                      title={row.enabled ? `只显示「${row.name}」的频道` : '请先启用该直播源'}
+                    >
+                      <span className="live-source-radio" aria-hidden="true" />
+                      <span className="live-source-main">
+                        <span className="live-source-name truncate" title={row.name}>
+                          {row.kind === 'favorite' ? <Icon name="star" size={12} /> : null}
+                          {row.name}
+                        </span>
+                        <span className="live-source-meta">
+                          <span className="tag tag-outline">
+                            {row.kind === 'favorite'
+                              ? '已收藏'
+                              : row.kind === 'config'
+                                ? `配置源${row.ownerName ? ` · ${row.ownerName}` : ''}`
+                                : '动态订阅'}
+                          </span>
+                          {row.note ? (
+                            <span className="live-source-note truncate" title={row.note}>
+                              {row.note}
+                            </span>
+                          ) : null}
+                          <span
+                            className={`text-3 fs-12${row.error ? ' text-danger' : ''}`}
+                            title={row.error || undefined}
+                          >
+                            {row.error ? `失败：${row.error}` : `${row.channels} 个频道`}
+                          </span>
+                          {row.subscription ? (
+                            <span className="text-3 fs-12">
+                              每 {row.subscription.refreshMinutes} 分钟
+                              {row.subscription.lastAt
+                                ? ` · ${new Date(row.subscription.lastAt).toLocaleString()}`
+                                : ' · 尚未成功刷新'}
+                            </span>
+                          ) : null}
+                        </span>
+                      </span>
+                    </button>
+                    <div className="live-source-actions">
+                      {row.kind !== 'favorite' ? (
+                        <Switch
+                          checked={row.enabled}
+                          onChange={(next) => void toggleLiveSource(row, next)}
+                          title={row.enabled ? '停用此直播源' : '启用此直播源'}
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={row.kind === 'config' ? liveLoading : !row.enabled || refreshing}
+                        onClick={() =>
+                          row.kind === 'config'
+                            ? void loadLive(true)
+                            : row.kind === 'favorite' && row.favorite
+                              ? void refreshFavoriteSource(row.favorite)
+                              : row.subscription && void refreshLiveSubscription(row.subscription.id)
+                        }
+                        title="重新拉取此直播源"
+                      >
+                        {refreshing || (row.kind === 'config' && liveLoading) ? (
+                          <span className="spin" />
+                        ) : (
+                          <Icon name="refresh" size={13} />
+                        )}
+                        刷新
+                      </button>
+                      {row.kind !== 'favorite' ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => void favoriteLiveSource(row)}
+                          title="收藏此直播源（频道快照独立保存，切换配置源不丢失）"
+                        >
+                          <Icon name="star" size={13} />
+                          收藏
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => (editing ? setEditingSourceId(null) : startEditSource(row))}
+                        title="修改名称与备注"
+                      >
+                        <Icon name="pencil" size={13} />
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => void deleteLiveSource(row)}
+                        title={row.kind === 'favorite' ? '取消收藏' : '删除此直播源'}
+                      >
+                        <Icon name="trash" size={13} />
+                        删除
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+              {editingSourceId ? (
+                <div className="live-source-editor panel">
+                  <div className="live-source-editor-row">
+                    <label className="grow">
+                      <span className="text-3 fs-12">名称</span>
+                      <input
+                        className="input"
+                        value={editNameDraft}
+                        placeholder="直播源名称"
+                        onChange={(e) => setEditNameDraft(e.target.value)}
+                      />
+                    </label>
+                    <label className="grow">
+                      <span className="text-3 fs-12">备注</span>
+                      <input
+                        className="input"
+                        value={editNoteDraft}
+                        placeholder="给这个直播源写点备注"
+                        onChange={(e) => setEditNoteDraft(e.target.value)}
+                      />
+                    </label>
+                    {sourceRows.find((r) => r.id === editingSourceId)?.kind === 'subscription' ? (
+                      <label className="live-subscription-interval">
+                        <span>每</span>
+                        <select
+                          className="input"
+                          value={editIntervalDraft}
+                          onChange={(e) => setEditIntervalDraft(e.target.value)}
+                        >
+                          {[1, 5, 15, 30, 60, 120, 360, 720, 1440].map((minutes) => (
+                            <option key={minutes} value={minutes}>{minutes}</option>
+                          ))}
+                        </select>
+                        <span>分钟刷新</span>
+                      </label>
+                    ) : null}
+                  </div>
+                  <div className="live-source-editor-actions">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingSourceId(null)}
+                      disabled={savingEdit}
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={savingEdit}
+                      onClick={() => {
+                        const row = sourceRows.find((r) => r.id === editingSourceId)
+                        if (row) void saveEditSource(row)
+                      }}
+                    >
+                      {savingEdit ? <span className="spin" /> : <Icon name="check" size={13} />}
+                      保存
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              {!sourceRows.length ? (
+                <div className="field-hint">
+                  还没有直播源。可在“设置 → 配置源”导入包含直播的配置源，或在下方添加动态订阅。
+                </div>
+              ) : null}
+              {sourceRows.length && !filteredSourceRows.length ? (
+                <div className="field-hint">没有匹配的直播源。</div>
+              ) : null}
+            </div>
+
+            {Boolean(settings?.liveRemovedSourceUrls?.length) ? (
+              <div className="live-source-footer">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => void restoreRemovedSources()}
+                  title="重新拉取此前删除或失败自动清理的配置源直播源"
+                >
+                  <Icon name="refresh" size={13} />
+                  恢复已删除的直播源（{settings?.liveRemovedSourceUrls?.length}）
+                </button>
+              </div>
+            ) : null}
+
+            <div className="live-subscription-block">
+              <div className="live-subscription-head">
+                <div>
+                  <div className="live-subscription-title">添加动态直播源订阅</div>
+                  <div className="text-3 fs-12">
+                    填写你自己的 m3u / txt 地址，可定时自动刷新；本软件不提供或内置任何直播源。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={subsRefreshAll || subsLoading || !subscriptions.some((s) => s.enabled)}
+                  onClick={() => void refreshAllLiveSubscriptions()}
+                >
+                  {subsRefreshAll ? <span className="spin" /> : <Icon name="refresh" size={13} />}
+                  全部刷新
+                </button>
+              </div>
+
+              <div className="live-subscription-form">
+                <input
+                  className="input live-subscription-name"
+                  placeholder="名称（可选）"
+                  value={subNameDraft}
+                  onChange={(e) => setSubNameDraft(e.target.value)}
+                />
+                <input
+                  className="input grow"
+                  type="url"
+                  placeholder="粘贴你自己的 m3u / txt 订阅地址（http:// 或 https://）"
+                  value={subUrlDraft}
+                  onChange={(e) => setSubUrlDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void addLiveSubscription()
+                  }}
+                />
+                <label className="live-subscription-interval">
+                  <span>每</span>
+                  <input
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={1440}
+                    step={1}
+                    value={subIntervalDraft}
+                    onChange={(e) => setSubIntervalDraft(e.target.value)}
+                    aria-label="自动刷新间隔分钟"
+                  />
+                  <span>分钟</span>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={addingSub || !subUrlDraft.trim()}
+                  onClick={() => void addLiveSubscription()}
+                >
+                  {addingSub ? <span className="spin" /> : <Icon name="plus" size={13} />}
+                  添加订阅
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {failed.length ? (
@@ -794,7 +1293,7 @@ export function Live(): JSX.Element {
                 }}
               >
                 <span className="grow truncate">全部频道</span>
-                <span className="live-group-count">{mergedPool.length}</span>
+                <span className="live-group-count">{sourcePool.length}</span>
               </button>
               {categoryGroups
                 .filter((g) => g.channels.length)

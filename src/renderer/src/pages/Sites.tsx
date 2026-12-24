@@ -5,11 +5,10 @@ import { Switch } from '@/components/Switch'
 import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/icons'
 import { useApp } from '@/store/useApp'
-import { useScrollMemory } from '@/utils/useScrollMemory'
 
 const TYPE_ORDER: SiteType[] = ['netdisk_spider', 'js_spider', 't4', 3, 4, 1, 0, 2]
 
-/** 会话内跨路由往返保留筛选条件与滚动位置 */
+/** 会话内保留筛选条件 */
 const savedSitesUi = {
   kw: '',
   typeFilter: 'all' as 'all' | SiteType,
@@ -18,7 +17,7 @@ const savedSitesUi = {
   hideTestFailuresAndEmpty: false
 }
 
-export function Sites(): JSX.Element {
+export function SiteManager(): JSX.Element {
   const sites = useApp((s) => s.sites)
   const setSiteEnabled = useApp((s) => s.setSiteEnabled)
   const setSitesEnabled = useApp((s) => s.setSitesEnabled)
@@ -42,8 +41,6 @@ export function Sites(): JSX.Element {
     savedSitesUi.onlyEnabled = onlyEnabled
     savedSitesUi.hideTestFailuresAndEmpty = hideTestFailuresAndEmpty
   }, [kw, typeFilter, sourceFilter, onlyEnabled, hideTestFailuresAndEmpty])
-
-  useScrollMemory('sites', '.app-content', sites.length > 0)
 
   const sourceNames = useMemo(
     () => Array.from(new Set(sites.map((s) => s.sourceName))).sort(),
@@ -121,38 +118,36 @@ export function Sites(): JSX.Element {
 
   if (!sites.length) {
     return (
-      <div className="page">
-        <div className="page-head">
-          <div>
-            <div className="page-title">影视源</div>
-            <div className="page-sub">配置源中解析出的全部站点</div>
-          </div>
+      <section className="setting-group site-manager-section" id="site-manager">
+        <div className="section-head">
+          <div className="section-title">线路 / 站点管理</div>
+          <div className="section-more">配置源中解析出的全部站点</div>
         </div>
-        <EmptyState
-          icon={<Icon name="layers" size={26} />}
-          title="还没有任何影视源"
-          desc="影视源来自你导入的配置。请先到「设置」中添加订阅地址或本地配置文件。"
-        />
-      </div>
+        <div className="panel">
+          <EmptyState
+            icon={<Icon name="layers" size={26} />}
+            title="还没有任何影视源"
+            desc="影视源来自你导入的配置。请先在上方添加订阅地址或本地配置文件。"
+          />
+        </div>
+      </section>
     )
   }
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <div className="page-title">影视源</div>
-          <div className="page-sub">
-            共 {sites.length} 个站点 · 已启用 {sites.filter((s) => s.enabled).length} 个 ·
-            当前显示 {filtered.length} 个
-          </div>
-        </div>
-        <div className="page-actions">
+    <section className="setting-group site-manager-section" id="site-manager">
+      <div className="section-head">
+        <div className="section-title">线路 / 站点管理</div>
+        <div className="section-more site-manager-stats">
+          <span>
+            共 {sites.length} 个站点 · 已启用 {sites.filter((s) => s.enabled).length} 个 · 当前显示{' '}
+            {filtered.length} 个
+          </span>
           <button type="button" className="btn btn-sm" onClick={() => void refreshSites()}>
-            <Icon name="refresh" size={14} /> 刷新列表
+            <Icon name="refresh" size={13} /> 刷新列表
           </button>
           <button type="button" className="btn btn-sm" onClick={() => void testAllVisible()}>
-            <Icon name="check" size={14} /> 测试当前列表
+            <Icon name="check" size={13} /> 测试当前列表
           </button>
           <button
             type="button"
@@ -300,6 +295,6 @@ export function Sites(): JSX.Element {
           ) : null}
         </div>
       </div>
-    </div>
+    </section>
   )
 }

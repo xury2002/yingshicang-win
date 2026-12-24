@@ -4,11 +4,12 @@ import type { FavoriteItem, HistoryGroup, HistoryItem } from '@shared/types'
 import { ConfirmModal } from '@/components/ConfirmModal'
 import { EmptyState } from '@/components/EmptyState'
 import { Poster } from '@/components/Poster'
+import { ShareCenter } from '@/components/ShareCenter'
 import { Icon } from '@/components/icons'
 import { libraryKey, useApp } from '@/store/useApp'
 import { formatClock, relativeTime, watchPercent } from '@/utils/format'
 
-type Tab = 'favorites' | 'history'
+type Tab = 'favorites' | 'history' | 'share'
 
 interface ConfirmAction {
   title: string
@@ -21,7 +22,7 @@ interface ConfirmAction {
 const savedLibraryUi = {
   tab: null as Tab | null,
   kw: '',
-  scrollTop: { favorites: 0, history: 0 } as Record<Tab, number>,
+  scrollTop: { favorites: 0, history: 0, share: 0 } as Record<Tab, number>,
   pick: {} as Record<string, string>
 }
 
@@ -39,7 +40,7 @@ export function Library(): JSX.Element {
   const [params] = useSearchParams()
   const tabParam = params.get('tab')
   useEffect(() => {
-    if (tabParam === 'history' || tabParam === 'favorites') {
+    if (tabParam === 'history' || tabParam === 'favorites' || tabParam === 'share') {
       savedLibraryUi.tab = tabParam
       setTab(tabParam)
     }
@@ -125,6 +126,7 @@ export function Library(): JSX.Element {
   }, [history, query])
 
   const body = useMemo(() => {
+    if (tab === 'share') return <ShareCenter />
     if (tab === 'favorites') {
       if (!favorites.length) {
         return (
@@ -296,8 +298,8 @@ export function Library(): JSX.Element {
     )
   }, [tab, favorites.length, history.length, filteredFavorites, filteredHistory, removeFavorite, removeHistory, shownOf])
 
-  const activeTotal = tab === 'favorites' ? favorites.length : history.length
-  const activeShown = tab === 'favorites' ? filteredFavorites.length : filteredHistory.length
+  const activeTotal = tab === 'share' ? 0 : tab === 'favorites' ? favorites.length : history.length
+  const activeShown = tab === 'share' ? 0 : tab === 'favorites' ? filteredFavorites.length : filteredHistory.length
 
   return (
     <div className="page">
@@ -305,7 +307,9 @@ export function Library(): JSX.Element {
         <div>
           <div className="page-title">收藏与历史</div>
           <div className="page-sub">
-            收藏 {favorites.length} 部 · 观看记录 {history.length} 条
+            {tab === 'share'
+              ? '勾选收藏的站点与直播源生成分享码，或填入分享码接收'
+              : `收藏 ${favorites.length} 部 · 观看记录 ${history.length} 条`}
           </div>
         </div>
         <div className="page-actions">
@@ -329,6 +333,15 @@ export function Library(): JSX.Element {
             >
               <span>观看历史</span>
               <span className="settings-tab-count">{history.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'share'}
+              className={`settings-tab${tab === 'share' ? ' active' : ''}`}
+              onClick={() => selectTab('share')}
+            >
+              <span>站点与分享</span>
             </button>
           </div>
           {tab === 'favorites' && favorites.length ? (
@@ -368,7 +381,7 @@ export function Library(): JSX.Element {
         </div>
       </div>
 
-      {activeTotal > 0 ? (
+      {tab !== 'share' && activeTotal > 0 ? (
         <div className="filter-bar">
           <div className="search-box" style={{ width: 280 }}>
             <span className="search-icon">

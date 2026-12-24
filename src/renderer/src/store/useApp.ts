@@ -824,6 +824,12 @@ export const useApp = create<AppState>((set, get) => ({
     try {
       const live = await window.api.live.load(force)
       set({ live, liveLoading: false })
+      // 主进程可能自动清理了失败的直播源，把最新的已删除列表同步回渲染层
+      if (live.removedSourceUrls && get().settings) {
+        set((s) => ({
+          settings: s.settings ? { ...s.settings, liveRemovedSourceUrls: live.removedSourceUrls } : s.settings
+        }))
+      }
       const bad = live.sources.filter((s) => s.error)
       const sig = bad.map((s) => `${s.name}:${s.error}`).join('|')
       if (bad.length) {

@@ -218,7 +218,7 @@ export function Search(): JSX.Element {
         <EmptyState
           icon={<Icon name="screen-off" size={26} />}
           title="没有可用的影视源"
-          desc="先到「配置」导入配置源，再到「线路」页启用对应站点。"
+          desc="先到「设置」导入配置源，再在下方线路 / 站点管理启用对应站点。"
           actions={
             <Link className="btn btn-primary" to="/settings?tab=sources">
               前往配置

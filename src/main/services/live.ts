@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import type { LiveGroupEntry, LiveResult, LiveSourceStat, ParsedConfig } from '@shared/types'
 import { isHttpUrl } from '@shared/liveUrl'
-import { getSettings } from './settings'
+import { getSettings, saveSettings } from './settings'
 import { fetchText } from './http'
 import { getParsed, listSources } from './sources'
 
@@ -129,22 +129,28 @@ export function parseLiveContent(text: string): RawChannel[] {
   return /#EXTM3U|#EXTINF/i.test(text) ? parseM3u(text) : parseTxt(text)
 }
 
-async function readSource(source: { url: string }, timeout: number): Promise<string> {
-  if (isHttpUrl(source.url)) return fetchText(source.url, { timeout })
+export async function readSourceText(url: string, timeout: number): Promise<string> {
+  if (isHttpUrl(url)) return fetchText(url, { timeout })
   // 本地文件：支持 file:/// 与 Windows 盘符路径
-  const path = source.url.replace(/^file:\/\/\/?/i, '')
+  const path = url.replace(/^file:\/\/\/?/i, '')
   return readFile(decodeURIComponent(path), 'utf8')
 }
 
+async function readSource(source: { url: string }, timeout: number): Promise<string> {
+  return readSourceText(source.url, timeout)
+}
+
 /** 合并同一频道的多条线路：同名频道收成一张卡，卡上列出来自哪些源 */
-function mergeChannels(raw: Array<RawChannel & { source: string }>): LiveGroupEntry[] {
+function mergeChannels(raw: Array<RawChannel & { source: string; sourceId?: string }>): LiveGroupEntry[] {
   const byName = new Map<string, LiveGroupEntry['channels'][number]>()
 
   for (const ch of raw) {
     const key = ch.name
     const hit = byName.get(key)
     if (hit) {
-      if (!hit.urls.some((u) => u.url === ch.url)) hit.urls.push({ url: ch.url, source: ch.source })
+      if (!hit.urls.some((u) => u.url === ch.url)) {
+        hit.urls.push({ url: ch.url, source: ch.source, ...(ch.sourceId ? { sourceId: ch.sourceId } : {}) })
+      }
       if (!hit.logo && ch.logo) hit.logo = ch.logo
       continue
     }
@@ -152,7 +158,7 @@ function mergeChannels(raw: Array<RawChannel & { source: string }>): LiveGroupEn
       name: ch.name,
       group: ch.group,
       logo: ch.logo,
-      urls: [{ url: ch.url, source: ch.source }]
+      urls: [{ url: ch.url, source: ch.source, ...(ch.sourceId ? { sourceId: ch.sourceId } : {}) }]
     })
   }
 
@@ -175,16 +181,39 @@ function mergeChannels(raw: Array<RawChannel & { source: string }>): LiveGroupEn
   })
 }
 
+export interface CollectedLiveSource {
+  id: string
+  name: string
+  url: string
+  configSourceId?: string
+  configSourceName?: string
+}
+
+function hashLiveUrl(url: string): string {
+  let hash = 2166136261
+  for (let i = 0; i < url.length; i++) {
+    hash ^= url.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+
 /** 从所有启用配置源里收集 lives，并去重 */
-export function collectLiveSources(parsed: ParsedConfig[]): Array<{ name: string; url: string }> {
+export function collectLiveSources(parsed: ParsedConfig[]): CollectedLiveSource[] {
   const seen = new Set<string>()
-  const out: Array<{ name: string; url: string }> = []
+  const out: CollectedLiveSource[] = []
   for (const config of parsed) {
     for (const live of config.lives) {
       const url = (live.url ?? '').trim()
       if (!url || seen.has(url)) continue
       seen.add(url)
-      out.push({ name: live.name || url, url })
+      out.push({
+        id: `config:${config.sourceId ?? 'unknown'}:${hashLiveUrl(url)}`,
+        name: live.name || url,
+        url,
+        configSourceId: config.sourceId,
+        configSourceName: config.name
+      })
     }
   }
   return out
@@ -201,13 +230,25 @@ let generation = 0
  * 反向 import 会成环。注入后订阅刷新成功也能顺手作废这份缓存。
  */
 export interface SubscriptionSnapshot {
-  channels: Array<RawChannel & { source: string }>
+  channels: Array<RawChannel & { source: string; sourceId?: string }>
   sources: LiveSourceStat[]
 }
 let subscriptionProvider: (() => Promise<SubscriptionSnapshot>) | null = null
 
 export function setSubscriptionProvider(fn: (() => Promise<SubscriptionSnapshot>) | null): void {
   subscriptionProvider = fn
+  cache = null
+}
+
+/** 收藏直播源的频道来源，由主进程启动时注入（回环依赖同订阅服务） */
+export interface FavoriteProviderSnapshot {
+  channels: Array<{ name: string; url: string; group: string; logo?: string; source: string; sourceId: string }>
+  sources: LiveSourceStat[]
+}
+let favoriteProvider: (() => Promise<FavoriteProviderSnapshot>) | null = null
+
+export function setFavoriteProvider(fn: (() => Promise<FavoriteProviderSnapshot>) | null): void {
+  favoriteProvider = fn
   cache = null
 }
 
@@ -225,46 +266,97 @@ export async function loadLive(force = false): Promise<LiveResult> {
   const gen = generation
 
   const list = await listSources()
-  const parsed = list
-    .filter((s) => s.enabled)
-    .map((s) => getParsed(s.id))
-    .filter((p): p is ParsedConfig => Boolean(p))
+  const parsed: ParsedConfig[] = []
+  for (const s of list) {
+    if (!s.enabled) continue
+    const p = getParsed(s.id)
+    // 用用户给配置源起的名字展示归属，避免同仓配置名与实际源名不一致
+    if (p) parsed.push({ ...p, sourceId: s.id, name: s.name })
+  }
   const sources = collectLiveSources(parsed)
 
   const settings = await getSettings()
+  const disabledUrls = new Set(settings.liveDisabledSourceUrls ?? [])
+  const removedUrls = new Set(settings.liveRemovedSourceUrls ?? [])
+  const meta = settings.liveSourceMeta ?? {}
+  const customName = (id: string, fallback: string): string => meta[id]?.name?.trim() || fallback
   const stats: LiveSourceStat[] = []
-  const all: Array<RawChannel & { source: string }> = []
+  const all: Array<RawChannel & { source: string; sourceId?: string }> = []
+  /** 拉取失败的配置源直播源，自动清理掉，避免每次进入都显示一堆失效源 */
+  const autoRemovedUrls: string[] = []
 
   // 用户自己添加的动态直播订阅（软件不内置任何源）
   if (subscriptionProvider) {
     try {
       const snap = await subscriptionProvider()
-      for (const ch of snap.channels) all.push(ch)
-      stats.push(...snap.sources)
+      for (const ch of snap.channels) {
+        all.push({ ...ch, source: ch.sourceId ? customName(ch.sourceId, ch.source) : ch.source })
+      }
+      for (const s of snap.sources) stats.push({ ...s, name: customName(s.id, s.name) })
     } catch (err) {
       console.warn('[live] 读取动态订阅频道失败', err)
     }
   }
 
+  // 用户收藏的直播源：频道快照独立保存，切换或删除配置源都不会丢失
+  if (favoriteProvider) {
+    try {
+      const snap = await favoriteProvider()
+      for (const ch of snap.channels) {
+        all.push({ ...ch, source: ch.sourceId ? customName(ch.sourceId, ch.source) : ch.source })
+      }
+      for (const s of snap.sources) stats.push({ ...s, name: customName(s.id, s.name) })
+    } catch (err) {
+      console.warn('[live] 读取收藏直播源失败', err)
+    }
+  }
+
   await Promise.all(
     sources.map(async (source) => {
+      // 用户手动删除或此前失败自动清理掉的源，不再拉取、不再展示
+      if (removedUrls.has(source.url)) return
+      const name = customName(source.id, source.name)
+      const base = {
+        id: source.id,
+        name,
+        url: source.url,
+        kind: 'config' as const,
+        configSourceId: source.configSourceId,
+        configSourceName: source.configSourceName
+      }
+      if (disabledUrls.has(source.url)) {
+        stats.push({ ...base, channels: 0, disabled: true })
+        return
+      }
       try {
         const text = await readSource(source, settings.timeout)
         const channels = parseLiveContent(text)
         if (!channels.length) {
-          stats.push({ ...source, channels: 0, error: '没有解析出任何频道，格式可能不兼容' })
+          autoRemovedUrls.push(source.url)
           return
         }
-        for (const ch of channels) all.push({ ...ch, source: source.name })
-        stats.push({ ...source, channels: channels.length })
-      } catch (err) {
-        stats.push({ ...source, channels: 0, error: (err as Error).message })
+        for (const ch of channels) all.push({ ...ch, source: name, sourceId: source.id })
+        stats.push({ ...base, channels: channels.length })
+      } catch {
+        autoRemovedUrls.push(source.url)
       }
     })
   )
 
+  // 拉取失败即自动删除：持久化到已移除列表，下次进直播页不会再出现
+  if (autoRemovedUrls.length) {
+    const merged = [...new Set([...removedUrls, ...autoRemovedUrls])]
+    await saveSettings({ liveRemovedSourceUrls: merged })
+    for (const url of autoRemovedUrls) removedUrls.add(url)
+  }
+
   const groups = mergeChannels(all)
-  const result: LiveResult = { groups, total: all.length, sources: stats }
+  const result: LiveResult = {
+    groups,
+    total: all.length,
+    sources: stats,
+    removedSourceUrls: [...removedUrls]
+  }
   // 期间换过配置源就说明这份结果已经过期了，别写回缓存 —— 照旧把本次结果
   // 返回给调用方（它要的就是当下这一次），但不让它污染下一次。
   if (gen === generation) cache = { at: Date.now(), result }

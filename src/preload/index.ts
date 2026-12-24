@@ -19,7 +19,10 @@ import type {
   HistoryItem,
   HomeSection,
   LibrarySnapshot,
+  LiveFavorite,
   LiveResult,
+  ShareInspectResult,
+  SharePayload,
   LiveResolved,
   LiveSubscription,
   LiveHealth,
@@ -33,6 +36,7 @@ import type {
   SearchProgress,
   SearchResponse,
   Site,
+  SiteFavorite,
   TestResult,
   VodDetail
 } from '@shared/types'
@@ -164,6 +168,60 @@ const api = {
         ipcRenderer.on(IPC.liveSubsChanged, listener)
         return () => ipcRenderer.removeListener(IPC.liveSubsChanged, listener)
       }
+    },
+    /** 直播源收藏：频道快照独立保存，切换配置源不丢失 */
+    favs: {
+      list: (): Promise<LiveFavorite[]> => ipcRenderer.invoke(IPC.liveFavsList),
+      add: (input: {
+        name: string
+        note?: string
+        url?: string
+        originKind?: 'config' | 'subscription'
+        channels: Array<{ name: string; url: string; group: string; logo?: string }>
+      }): Promise<LiveFavorite> => ipcRenderer.invoke(IPC.liveFavsAdd, input),
+      update: (id: string, patch: { name?: string; note?: string }): Promise<LiveFavorite | null> =>
+        ipcRenderer.invoke(IPC.liveFavsUpdate, id, patch),
+      remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.liveFavsRemove, id),
+      refresh: (id: string): Promise<LiveFavorite | null> =>
+        ipcRenderer.invoke(IPC.liveFavsRefresh, id),
+      onChanged: (cb: () => void): (() => void) => {
+        const listener = (): void => cb()
+        ipcRenderer.on(IPC.liveFavsChanged, listener)
+        return () => ipcRenderer.removeListener(IPC.liveFavsChanged, listener)
+      }
+    },
+    /** 收藏影视站点：保存站点关键配置，切换配置源仍可复用与分享 */
+    siteFavs: {
+      list: (): Promise<SiteFavorite[]> => ipcRenderer.invoke(IPC.siteFavsList),
+      add: (input: {
+        key: string
+        name: string
+        type: SiteFavorite['type']
+        api: string
+        sourceName?: string
+        header?: Record<string, string>
+        note?: string
+      }): Promise<SiteFavorite> => ipcRenderer.invoke(IPC.siteFavsAdd, input),
+      update: (id: string, patch: { name?: string; note?: string }): Promise<SiteFavorite | null> =>
+        ipcRenderer.invoke(IPC.siteFavsUpdate, id, patch),
+      remove: (id: string): Promise<void> => ipcRenderer.invoke(IPC.siteFavsRemove, id),
+      onChanged: (cb: () => void): (() => void) => {
+        const listener = (): void => cb()
+        ipcRenderer.on(IPC.siteFavsChanged, listener)
+        return () => ipcRenderer.removeListener(IPC.siteFavsChanged, listener)
+      }
+    },
+    /** 本地压缩分享码：1 天有效，勾选收藏的站点与直播源分享给其他用户 */
+    share: {
+      encode: (payload: SharePayload): Promise<string> => ipcRenderer.invoke(IPC.shareEncode, payload),
+      inspect: (code: string): Promise<ShareInspectResult> => ipcRenderer.invoke(IPC.shareInspect, code),
+      import: (code: string): Promise<{
+        ok: boolean
+        error?: string
+        expired?: boolean
+        sites: number
+        liveSources: number
+      }> => ipcRenderer.invoke(IPC.shareImport, code)
     }
   },
 

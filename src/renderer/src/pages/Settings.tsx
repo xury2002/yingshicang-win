@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import type { AppSettings, AppUpdateResult, ConfigSource, PlayerInfo } from '@shared/types'
 import { DEFAULT_UPDATE_REPO, normalizeUpdateRepo } from '@shared/updates'
 import { switchThemeWithRipple, useApp } from '@/store/useApp'
@@ -9,6 +9,7 @@ import { Switch } from '@/components/Switch'
 import { Icon } from '@/components/icons'
 import { relativeTime } from '@/utils/format'
 import { useScrollMemory } from '@/utils/useScrollMemory'
+import { SiteManager } from '@/pages/Sites'
 
 type SettingsTab = 'sources' | 'playback' | 'general' | 'about'
 type UpdateState = AppUpdateResult | { status: 'checking' }
@@ -53,6 +54,7 @@ export function Settings(): JSX.Element {
 
   const [tab, setTab] = useState<SettingsTab>(() => savedSettingsUi.tab)
   const [params, setParams] = useSearchParams()
+  const location = useLocation()
   const tabParam = params.get('tab')
 
   // 顶部「配置 / 设置」导航通过 ?tab= 指定分段
@@ -61,6 +63,15 @@ export function Settings(): JSX.Element {
       setTab(tabParam)
     }
   }, [tabParam])
+
+  // 旧 /sites 链接或外部入口跳到配置源页时，滚动到下方线路管理区域
+  useEffect(() => {
+    if (tab !== 'sources' || location.hash !== '#site-manager') return
+    const timer = window.setTimeout(() => {
+      document.getElementById('site-manager')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [tab, location.hash])
 
   // 配置源表单状态
   const [name, setName] = useState(() => savedSettingsUi.name)
@@ -418,6 +429,8 @@ export function Settings(): JSX.Element {
               </section>
 
             </div>
+
+            <SiteManager />
           </div>
         ) : null}
 

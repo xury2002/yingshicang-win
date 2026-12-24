@@ -1271,11 +1271,7 @@ export function Player(): JSX.Element {
               {detail.lines.map((l, i) => {
                 const active = i === lineIndex
                 return active ? (
-                  <span
-                    key={`${l.name}-${i}`}
-                    className="chip chip-source active"
-                    title={`${l.name} · 正在播放`}
-                  >
+                  <span className="chip chip-source active" key={`${l.name}-${i}`} title={`${l.name} · 正在播放`}>
                     <Icon name="check" size={12} />
                     {l.name}
                     <span className="chip-count">{l.episodes.length}</span>

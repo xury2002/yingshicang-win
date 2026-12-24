@@ -39,6 +39,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showPlaybackStats: false,
   compatGuard: 'auto',
   bossKey: { enabled: false, accelerator: 'Ctrl+Shift+B', pauseOnHide: true },
+  liveDisabledSourceUrls: [],
+  liveRemovedSourceUrls: [],
+  liveSourceMeta: {},
   updateRepo: DEFAULT_UPDATE_REPO
 }
 
@@ -63,6 +66,38 @@ export async function getSettings(): Promise<AppSettings> {
           : DEFAULT_SETTINGS.bossKey!.accelerator,
       pauseOnHide: stored.bossKey?.pauseOnHide !== false
     },
+    liveDisabledSourceUrls: Array.isArray(stored.liveDisabledSourceUrls)
+      ? [
+          ...new Set(
+            stored.liveDisabledSourceUrls.filter(
+              (x): x is string => typeof x === 'string' && x.length > 0
+            )
+          )
+        ]
+      : [],
+    liveRemovedSourceUrls: Array.isArray(stored.liveRemovedSourceUrls)
+      ? [
+          ...new Set(
+            stored.liveRemovedSourceUrls.filter(
+              (x): x is string => typeof x === 'string' && x.length > 0
+            )
+          )
+        ]
+      : [],
+    liveSourceMeta:
+      stored.liveSourceMeta && typeof stored.liveSourceMeta === 'object'
+        ? Object.fromEntries(
+            Object.entries(stored.liveSourceMeta)
+              .filter(([, v]) => v && typeof v === 'object')
+              .map(([k, v]) => [
+                k,
+                {
+                  ...(typeof v.name === 'string' && v.name.trim() ? { name: v.name.trim() } : {}),
+                  ...(typeof v.note === 'string' && v.note.trim() ? { note: v.note.trim() } : {})
+                }
+              ])
+          )
+        : {},
     externalPlayer: { ...DEFAULT_SETTINGS.externalPlayer, ...(stored.externalPlayer ?? {}) },
     window: { ...DEFAULT_SETTINGS.window, ...(stored.window ?? {}) },
     netdisk: { ...DEFAULT_SETTINGS.netdisk, ...(stored.netdisk ?? {}) },

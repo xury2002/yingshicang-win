@@ -23,7 +23,29 @@ import {
 } from './services/danmaku'
 import { browseCategory, clearCategoryCache, listCategories } from './services/category'
 import { clearHomeCache, listHomeSections } from './services/home'
-import { clearLiveCache, loadLive, setSubscriptionProvider } from './services/live'
+import { clearLiveCache, loadLive, setFavoriteProvider, setSubscriptionProvider } from './services/live'
+import {
+  addFavorite as addLiveFavorite,
+  favoriteSnapshot,
+  listFavorites,
+  refreshFavorite as refreshLiveFavorite,
+  removeFavorite as removeLiveFavorite,
+  setFavoriteChangeHandler,
+  updateFavorite as updateLiveFavorite
+} from './services/liveFavorites'
+import {
+  addSiteFavorite,
+  listSiteFavorites,
+  removeSiteFavorite,
+  setSiteFavoriteChangeHandler,
+  updateSiteFavorite
+} from './services/siteFavorites'
+import {
+  encodeShare,
+  importShare,
+  inspectShare,
+  setShareImportHandler
+} from './services/share'
 import {
   addSubscription,
   listSubscriptions,
@@ -143,8 +165,21 @@ app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks')
 let mainWindow: BrowserWindow | null = null
 let startupUpdate: Promise<AvailableAppUpdate | null> | null = null
 
-// 动态直播订阅的频道并入直播池；订阅服务自己不反向依赖 live.ts，避免循环引用
+// 动态直播订阅与收藏直播源的频道并入直播池；两者不反向依赖 live.ts，避免循环引用
 setSubscriptionProvider(() => subscriptionSnapshot())
+setFavoriteProvider(() => favoriteSnapshot())
+setFavoriteChangeHandler(() => {
+  clearLiveCache()
+  mainWindow?.webContents.send(IPC.liveFavsChanged)
+})
+setSiteFavoriteChangeHandler(() => {
+  mainWindow?.webContents.send(IPC.siteFavsChanged)
+})
+setShareImportHandler(() => {
+  clearLiveCache()
+  mainWindow?.webContents.send(IPC.liveFavsChanged)
+  mainWindow?.webContents.send(IPC.siteFavsChanged)
+})
 
 function windowBgColor(): string {
   return nativeTheme.shouldUseDarkColors ? '#111318' : '#ffffff'
@@ -285,6 +320,14 @@ function registerIpc(): void {
     if (patch && 'homeSites' in patch) {
       clearHomeCache()
       clearCategoryCache()
+    }
+    if (
+      patch &&
+      ('liveDisabledSourceUrls' in patch ||
+        'liveRemovedSourceUrls' in patch ||
+        'liveSourceMeta' in patch)
+    ) {
+      clearLiveCache()
     }
     return next
   })
@@ -437,6 +480,37 @@ function registerIpc(): void {
     clearLiveCache()
     return list
   })
+  // 直播源收藏：频道快照独立保存，切换配置源也不会丢失
+  ipcMain.handle(IPC.liveFavsList, () => listFavorites())
+  ipcMain.handle(IPC.liveFavsAdd, (_e, input) => addLiveFavorite(input ?? { name: '', channels: [] }))
+  ipcMain.handle(IPC.liveFavsUpdate, async (_e, id: string, patch) => {
+    const next = await updateLiveFavorite(id, patch ?? {})
+    clearLiveCache()
+    return next
+  })
+  ipcMain.handle(IPC.liveFavsRemove, async (_e, id: string) => {
+    await removeLiveFavorite(id)
+    clearLiveCache()
+  })
+  ipcMain.handle(IPC.liveFavsRefresh, async (_e, id: string) => {
+    const next = await refreshLiveFavorite(id)
+    clearLiveCache()
+    return next
+  })
+  // 收藏影视站点
+  ipcMain.handle(IPC.siteFavsList, () => listSiteFavorites())
+  ipcMain.handle(IPC.siteFavsAdd, (_e, input) => addSiteFavorite(input))
+  ipcMain.handle(IPC.siteFavsUpdate, async (_e, id: string, patch) => {
+    const next = await updateSiteFavorite(id, patch ?? {})
+    return next
+  })
+  ipcMain.handle(IPC.siteFavsRemove, async (_e, id: string) => {
+    await removeSiteFavorite(id)
+  })
+  // 本地分享码
+  ipcMain.handle(IPC.shareEncode, (_e, payload) => encodeShare(payload))
+  ipcMain.handle(IPC.shareInspect, (_e, code: string) => inspectShare(code))
+  ipcMain.handle(IPC.shareImport, async (_e, code: string) => importShare(code))
 
   ipcMain.handle(IPC.liveLoad, (_e, force?: boolean) => loadLive(Boolean(force)))
   ipcMain.handle(IPC.liveResolve, (_e, url: string) => resolveRoomUrl(url))

@@ -178,6 +178,8 @@ export interface HeaderRule {
 }
 
 export interface ParsedConfig {
+  /** 所属配置源 id，用于直播源管理等跨源标识 */
+  sourceId?: string
   name: string
   notice?: string
   sites: Site[]
@@ -330,7 +332,7 @@ export interface LiveChannelEntry {
   name: string
   group: string
   logo?: string
-  urls: Array<{ url: string; source: string }>
+  urls: Array<{ url: string; source: string; sourceId?: string }>
 }
 
 export interface LiveGroupEntry {
@@ -339,10 +341,20 @@ export interface LiveGroupEntry {
 }
 
 export interface LiveSourceStat {
+  /** 直播源唯一标识：config:<配置源id>:<hash> 或 subscription:<订阅id> */
+  id: string
   name: string
   url: string
   channels: number
   error?: string
+  /** config=配置源携带的直播源；subscription=动态订阅；favorite=用户收藏的直播源 */
+  kind?: 'config' | 'subscription' | 'favorite'
+  configSourceId?: string
+  configSourceName?: string
+  subscriptionId?: string
+  favoriteId?: string
+  /** 配置源直播源在直播界面被用户临时停用 */
+  disabled?: boolean
 }
 
 export interface LiveResult {
@@ -350,6 +362,63 @@ export interface LiveResult {
   /** 合并前的原始频道条数 */
   total: number
   sources: LiveSourceStat[]
+  /** 当前已删除（手动或失败自动清理）的配置源直播源 URL 列表 */
+  removedSourceUrls?: string[]
+}
+
+/** 用户对直播源的自定义名称与备注，按源稳定 id 索引 */
+export interface LiveSourceMeta {
+  name?: string
+  note?: string
+}
+
+/** 收藏直播源中保存的一条频道 */
+export interface FavoriteChannel {
+  name: string
+  url: string
+  group: string
+  logo?: string
+}
+
+/** 用户收藏的直播源：连同频道快照独立保存，切换配置源不会丢失 */
+export interface LiveFavorite {
+  id: string
+  name: string
+  note?: string
+  url: string
+  originKind?: 'config' | 'subscription'
+  channels: FavoriteChannel[]
+  addedAt: number
+}
+
+/** 用户收藏的一个影视站点：保存站点关键配置，切换配置源仍可复用与分享 */
+export interface SiteFavorite {
+  id: string
+  key: string
+  name: string
+  type: SiteType
+  api: string
+  sourceName?: string
+  header?: Record<string, string>
+  note?: string
+  addedAt: number
+}
+
+/** 分享码内容：勾选的收藏站点 + 收藏直播源，有效期 1 天 */
+export interface SharePayload {
+  v: 1
+  createdAt: number
+  sites: SiteFavorite[]
+  liveSources: LiveFavorite[]
+}
+
+export interface ShareInspectResult {
+  ok: boolean
+  expired?: boolean
+  error?: string
+  createdAt?: number
+  sites?: SiteFavorite[]
+  liveSources?: LiveFavorite[]
 }
 
 /**
@@ -577,6 +646,12 @@ export interface AppSettings {
   compatGuard?: 'auto' | 'prompt' | 'off'
   /** 老板键：全局快捷键隐藏 / 恢复窗口 */
   bossKey?: BossKeySettings
+  /** 直播界面中临时停用的配置源直播源 URL 列表 */
+  liveDisabledSourceUrls?: string[]
+  /** 直播界面中已删除（手动删除或失败自动清理）的配置源直播源 URL 列表 */
+  liveRemovedSourceUrls?: string[]
+  /** 直播源自定义名称与备注，key 为源 id */
+  liveSourceMeta?: Record<string, LiveSourceMeta>
   /** 升级通道：GitHub 仓库 owner/repo，留空使用默认仓库 */
   updateRepo?: string
 }

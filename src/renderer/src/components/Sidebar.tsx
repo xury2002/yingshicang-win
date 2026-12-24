@@ -35,7 +35,7 @@ export function Sidebar(): JSX.Element {
     { to: '/', label: '首页', icon: 'home' },
     { to: '/live', label: '电视直播', icon: 'live' },
     { to: '/library', label: '收藏与历史', icon: 'star' },
-    { to: '/sites', label: '影视源', icon: 'layers', count: enabledSites },
+    { to: '/settings?tab=sources#site-manager', label: '影视源', icon: 'layers', count: enabledSites },
     {
       to: '/netdisk',
       label: '网盘账号',

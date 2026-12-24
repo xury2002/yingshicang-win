@@ -311,7 +311,7 @@ export function Detail(): JSX.Element {
               <button type="button" className="btn" onClick={() => navigate(-1)}>
                 返回
               </button>
-              <Link className="btn" to="/sites">
+              <Link className="btn" to="/settings?tab=sources#site-manager">
                 检查影视源
               </Link>
             </>

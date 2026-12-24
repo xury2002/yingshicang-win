@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { YscTopNav } from '@/components/YscTopNav'
 import { Toasts } from '@/components/Toasts'
 import { useApp } from '@/store/useApp'
@@ -10,7 +10,6 @@ import { Player } from '@/pages/Player'
 import { Live } from '@/pages/Live'
 import { Library } from '@/pages/Library'
 import { Netdisk } from '@/pages/Netdisk'
-import { Sites } from '@/pages/Sites'
 import { Settings } from '@/pages/Settings'
 import '@/styles/pages.css'
 import '@/styles/ysc.css'
@@ -64,7 +63,7 @@ export default function App(): JSX.Element {
             <Route path="/play/:siteKey/:vodId/:lineIndex/:epIndex" element={<Player />} />
             <Route path="/live" element={<Live />} />
             <Route path="/library" element={<Library />} />
-            <Route path="/sites" element={<Sites />} />
+            <Route path="/sites" element={<Navigate to="/settings?tab=sources#site-manager" replace />} />
             <Route path="/netdisk" element={<Netdisk />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={homeElement} />
