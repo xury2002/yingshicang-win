@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import type { ConfigSource, ParsedConfig } from '@shared/types'
+import { promises as fs } from 'node:fs'
+import { join } from 'node:path'
+import { app } from 'electron'
+import type { ConfigSource, ParsedConfig, SiteType } from '@shared/types'
 import { parseConfig, loadSourceConfig } from './config'
 import { getSettings } from './settings'
 import { readStore, writeStore } from './store'
@@ -206,4 +209,43 @@ export async function syncAll(onlyEnabled = true): Promise<ConfigSource[]> {
     if (result) results.push(result)
   }
   return results
+}
+
+/**
+ * 把分享码导入的站点落地成一份本地配置源，让全新安装的用户接收分享后，
+ * 站点立刻进入可搜索列表、配置源非空，欢迎页自动切到首页即可观看。
+ * 反复导入按 key 合并去重，不会重复建源。
+ */
+export async function upsertSharedSitesSource(
+  incoming: Array<{ key: string; name: string; type: SiteType; api: string; header?: Record<string, string> }>
+): Promise<void> {
+  if (!incoming.length) return
+  await hydrate()
+  const file = join(app.getPath('userData'), 'shared-sites.json')
+  let existing: Array<Record<string, unknown>> = []
+  try {
+    const text = await fs.readFile(file, 'utf-8')
+    const parsed = JSON.parse(text) as { sites?: Array<Record<string, unknown>> }
+    if (Array.isArray(parsed?.sites)) existing = parsed.sites
+  } catch {
+    /* 首次导入 */
+  }
+  const seen = new Set(existing.map((s) => String(s.key ?? '')))
+  const merged = [...existing]
+  for (const f of incoming) {
+    if (!f.key || seen.has(f.key)) continue
+    seen.add(f.key)
+    merged.push({
+      key: f.key,
+      name: f.name,
+      type: f.type,
+      api: f.api,
+      ...(f.header ? { header: f.header } : {})
+    })
+  }
+  if (merged.length === existing.length) return
+  await fs.writeFile(file, JSON.stringify({ name: '分享导入的站点', sites: merged }, null, 2), 'utf-8')
+  let source = sources.find((s) => s.url === file)
+  if (!source) source = await addSource({ name: '分享导入的站点', url: file, kind: 'file' })
+  await syncSource(source.id)
 }

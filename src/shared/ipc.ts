@@ -16,6 +16,8 @@ export const IPC = {
   bossKeySuspend: 'boss-key:suspend',
   /** 主进程 → 渲染进程：老板键隐藏/恢复窗口 */
   bossKeyVisibility: 'boss-key:visibility',
+  /** 主进程 → 渲染进程：全局快捷键切换直播上一个/下一个频道 */
+  liveSwitchChannel: 'live:switch-channel',
 
   sourcesList: 'sources:list',
   sourcesAdd: 'sources:add',

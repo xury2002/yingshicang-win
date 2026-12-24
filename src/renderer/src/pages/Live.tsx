@@ -452,12 +452,14 @@ export function Live(): JSX.Element {
 
   const url = resolved?.url ?? ''
 
-  // 播放器事件处理里要读到「最新一次选择」，而播放器实例只在 url 变化时重建，
-  // 用 ref 兜住，免得同一条地址被两条线路共用时拿到过期的 lineIndex / health。
-  const latestRef = useRef({ picked, lineIndex, health })
+  // 播放器实例常驻不重建，事件处理里要读到「最新一次选择」，
+  // 用 ref 兜住，免得拿到过期的 picked / lineIndex / health / referer。
+  const latestRef = useRef({ picked, lineIndex, health, referer: resolved?.referer || '' })
   useEffect(() => {
-    latestRef.current = { picked, lineIndex, health }
-  }, [picked, lineIndex, health])
+    latestRef.current = { picked, lineIndex, health, referer: resolved?.referer || '' }
+  }, [picked, lineIndex, health, resolved?.referer])
+  const urlRef = useRef(url)
+  urlRef.current = url
 
   /** 10 秒连不上或拉流失败时，切到「下一条速度最快」的线路 */
   const switchToNextFastest = useCallback(
@@ -476,49 +478,90 @@ export function Live(): JSX.Element {
     [notify]
   )
 
-  // 换频道/换线路时重建播放器实例 —— Artplayer 的 url 不支持热切换 hls 流
-  useEffect(() => {
-    if (picking || resolving || resolveError) return
-    const el = stageRef.current
-    if (!el || !url) return
-    el.innerHTML = ''
-    const art = createArt(el, {
-      url,
-      referer: resolved?.referer || undefined,
-      accent: settings?.accent,
-      live: true
-    })
-    artRef.current = art
-
-    // 10 秒还没真正开始播放就自动换下一条最快的源
-    let watchdog: ReturnType<typeof setTimeout> | null = null
-    const clearWatchdog = (): void => {
-      if (watchdog) {
-        clearTimeout(watchdog)
-        watchdog = null
-      }
+  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const loadedUrlRef = useRef('')
+  const clearWatchdog = useCallback((): void => {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current)
+      watchdogRef.current = null
     }
-    const onPlaying = (): void => clearWatchdog()
-    art.on('video:canplay', onPlaying)
-    art.on('video:playing', onPlaying)
-    art.on('video:error', () => {
-      clearWatchdog()
-      const { picked: cur, lineIndex: idx, health: table } = latestRef.current
-      if (cur && switchToNextFastest(cur, idx, table, '线路连接失败')) return
-      art.notice.show = '这个频道拉流失败，换一条线路试试'
-    })
-    watchdog = setTimeout(() => {
+  }, [])
+  /** 10 秒还没真正开始播放就自动换下一条最快的源 */
+  const armWatchdog = useCallback((): void => {
+    clearWatchdog()
+    const art = artRef.current
+    if (!art) return
+    watchdogRef.current = setTimeout(() => {
       const { picked: cur, lineIndex: idx, health: table } = latestRef.current
       if (cur && switchToNextFastest(cur, idx, table, `${CONNECT_TIMEOUT} 秒未连通`)) return
       art.notice.show = `${CONNECT_TIMEOUT} 秒未连通，可换个频道或先做连接测速`
     }, CONNECT_TIMEOUT * 1000)
+  }, [clearWatchdog, switchToNextFastest])
 
-    return () => {
+  // 常驻播放器实例：换台用 switchUrl 热切换，不 el.innerHTML='' / destroy 重建，
+  // 这样全屏（原生或网页全屏）绑在实例 DOM 上，换台不会跳出全屏。
+  const ensureArt = useCallback(
+    (initialUrl: string): ReturnType<typeof createArt> | null => {
+      const el = stageRef.current
+      if (!el || !initialUrl) return artRef.current
+      if (artRef.current) return artRef.current
+      const art = createArt(el, {
+        url: initialUrl,
+        referer: () => latestRef.current.referer,
+        accent: settings?.accent,
+        live: true,
+        hotSwitch: true
+      })
+      artRef.current = art
+      loadedUrlRef.current = initialUrl
+      art.on('video:canplay', clearWatchdog)
+      art.on('video:playing', clearWatchdog)
+      // 网页全屏切台时保持纯画面：隐藏控制栏、通知与页面级 toast / 鼠标指针（CSS 兜底）
+      art.on('fullscreenWeb', (on: boolean) => {
+        if (on) {
+          document.body.classList.add('live-cinema')
+          art.controls.show = false
+          art.notice.show = ''
+        } else {
+          document.body.classList.remove('live-cinema')
+          art.controls.show = true
+        }
+      })
+      art.on('video:error', () => {
+        clearWatchdog()
+        const { picked: cur, lineIndex: idx, health: table } = latestRef.current
+        if (cur && switchToNextFastest(cur, idx, table, '线路连接失败')) return
+        art.notice.show = '这个频道拉流失败，换一条线路试试'
+      })
+      return art
+    },
+    [settings?.accent, clearWatchdog, switchToNextFastest]
+  )
+
+  // 仅在主题色变化 / 组件卸载时销毁重建实例，避免换台时销毁导致全屏跳出
+  useEffect(
+    () => () => {
       clearWatchdog()
+      document.body.classList.remove('live-cinema')
+      artRef.current?.destroy(false)
       artRef.current = null
-      art.destroy(false)
+      loadedUrlRef.current = ''
+    },
+    [settings?.accent, clearWatchdog]
+  )
+
+  // 换台 / 换线路时热切换地址（保住全屏），并重启 10 秒看门狗
+  useEffect(() => {
+    if (!url || resolveError) return
+    const art = ensureArt(url)
+    if (!art) return
+    if (picking || resolving) return
+    if (loadedUrlRef.current !== url) {
+      loadedUrlRef.current = url
+      void art.switchUrl(url).catch(() => undefined)
     }
-  }, [url, resolved?.referer, settings?.accent, notify, picking, resolving, resolveError, switchToNextFastest])
+    armWatchdog()
+  }, [url, resolved?.referer, settings?.accent, picking, resolving, resolveError, ensureArt, armWatchdog])
 
   /** 点频道：按实测速度挑最快的线路，没测过就先当场测速 */
   const play = useCallback(
@@ -822,6 +865,8 @@ export function Live(): JSX.Element {
   // block:'nearest' 在播放器本来就在视野里时不做任何滚动，所以不用自己算可见性。
   useEffect(() => {
     if (!pickSeq) return
+    // 全屏下换台不要滚动页面，避免干扰全屏播放器
+    if (document.fullscreenElement || document.querySelector('.art-fullscreen-web')) return
     stageWrapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [pickSeq])
 
@@ -873,6 +918,112 @@ export function Live(): JSX.Element {
   const failed = live?.sources.filter((s) => s.error && !s.disabled) ?? []
   const channelCount = sourcePool.length
   const enabledSourceCount = sourceRows.filter((r) => r.enabled).length
+
+  /** 在当前可见频道列表里循环切换：dir=1 下一个，dir=-1 上一个 */
+  const stepChannel = useCallback(
+    (dir: 1 | -1): void => {
+      if (!shown.length) return
+      const idx = picked
+        ? shown.findIndex((c) => c.name === picked.name && c.group === picked.group)
+        : -1
+      const next = idx < 0 ? (dir > 0 ? 0 : shown.length - 1) : (idx + dir + shown.length) % shown.length
+      if (next === idx) return
+      void play(shown[next])
+    },
+    [shown, picked, play]
+  )
+  const stepChannelRef = useRef(stepChannel)
+  stepChannelRef.current = stepChannel
+
+  // 触摸板双指横滑（wheel deltaX）+ 键盘左右方向键 / Enter 全屏，仅在本页挂载期间生效
+  useEffect(() => {
+    const isTyping = (target: EventTarget | null): boolean => {
+      const el = target as HTMLElement | null
+      if (!el) return false
+      const tag = el.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+    }
+
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+      if (isTyping(e.target)) return
+      const art = artRef.current
+      // Enter：进入 / 退出网页全屏；ESC：退出全屏（Artplayer 内置 Escape 热键也只退网页全屏）
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        if (!art) return
+        if (e.key === 'Escape' && !art.fullscreenWeb && !art.fullscreen) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.key === 'Enter' && !art.fullscreenWeb && !art.fullscreen) art.fullscreenWeb = true
+        else {
+          art.fullscreenWeb = false
+          if (art.fullscreen) art.fullscreen = false
+        }
+        return
+      }
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+      e.preventDefault()
+      e.stopPropagation()
+      stepChannelRef.current(e.key === 'ArrowRight' ? 1 : -1)
+    }
+
+    // 一次连续横滑手势只切一个台：触发后上锁，直到手指离开（横向 wheel 停歇超过阈值）
+    // 或转为纵向滚动才解锁，保证不管滑多远都只切一次。
+    let accX = 0
+    let lastWheelAt = 0
+    let gestureLocked = false
+    let gestureDir = 0
+    const GESTURE_GAP_MS = 160
+    const onWheel = (e: WheelEvent): void => {
+      if (isTyping(e.target)) return
+      // Chromium 把触摸板双指横滑转成带 deltaX 的 wheel；deltaMode=1 是行，归一到像素
+      const dx = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaMode === 2 ? e.deltaX * 400 : e.deltaX
+      // 纵向为主（普通页面滚动）不拦截，并解锁手势
+      if (Math.abs(dx) < Math.abs(e.deltaY) || Math.abs(dx) < 1) {
+        accX = 0
+        gestureLocked = false
+        gestureDir = 0
+        return
+      }
+      const now = Date.now()
+      // 两次横滑事件间隔超过阈值，视为已抬手、开始新手势
+      if (now - lastWheelAt > GESTURE_GAP_MS) {
+        accX = 0
+        gestureLocked = false
+        gestureDir = 0
+      }
+      lastWheelAt = now
+      // 阻止横向滚动 / 浏览器返回手势，纵向滚动已在上面放行
+      e.preventDefault()
+      e.stopPropagation()
+      if (gestureLocked) return
+      if (!gestureDir) gestureDir = dx > 0 ? 1 : -1
+      // 反向滑动视为修正，不累计反方向的距离
+      if (dx * gestureDir > 0) accX += dx
+      if (Math.abs(accX) >= 60) {
+        // 触摸板右滑（deltaX>0）切上一个，左滑（deltaX<0）切下一个
+        stepChannelRef.current(accX > 0 ? -1 : 1)
+        gestureLocked = true
+        accX = 0
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true })
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('wheel', onWheel, true)
+    }
+  }, [])
+
+  // 老板键设置里录制的「上一个台 / 下一个台」全局快捷键
+  useEffect(() => {
+    const api = window.api?.bossKey
+    if (!api?.onSwitchChannel) return
+    return api.onSwitchChannel((event) => {
+      stepChannelRef.current(event.dir)
+    })
+  }, [])
 
   return (
     <div className="page">
@@ -1360,35 +1511,36 @@ export function Live(): JSX.Element {
                     复制地址
                   </button>
                 </div>
-                {resolveError ? (
-                  <div className="live-stage live-stage-msg">
-                    <Icon name="alert" size={22} />
-                    <div className="live-stage-msg-title">换不到播放地址</div>
-                    <div className="live-stage-msg-desc">{resolveError}</div>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setRetrySeq((n) => n + 1)}
-                    >
-                      <Icon name="refresh" size={13} />
-                      重试
-                    </button>
-                  </div>
-                ) : resolving ? (
-                  <div className="live-stage live-stage-msg">
-                    <span className="spin" />
-                    <div className="live-stage-msg-desc">
-                      正在向{roomPlatform(rawUrl) ?? '平台'}换播放地址…
-                    </div>
-                  </div>
-                ) : picking ? (
-                  <div className="live-stage live-stage-msg">
-                    <span className="spin" />
-                    <div className="live-stage-msg-desc">正在挑一条能用的线路…</div>
-                  </div>
-                ) : (
+                <div className="live-stage-holder">
                   <div className="live-stage" ref={stageRef} />
-                )}
+                  {resolveError ? (
+                    <div className="live-stage-overlay live-stage-msg">
+                      <Icon name="alert" size={22} />
+                      <div className="live-stage-msg-title">换不到播放地址</div>
+                      <div className="live-stage-msg-desc">{resolveError}</div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setRetrySeq((n) => n + 1)}
+                      >
+                        <Icon name="refresh" size={13} />
+                        重试
+                      </button>
+                    </div>
+                  ) : resolving ? (
+                    <div className="live-stage-overlay live-stage-msg">
+                      <span className="spin" />
+                      <div className="live-stage-msg-desc">
+                        正在向{roomPlatform(rawUrl) ?? '平台'}换播放地址…
+                      </div>
+                    </div>
+                  ) : picking ? (
+                    <div className="live-stage-overlay live-stage-msg">
+                      <span className="spin" />
+                      <div className="live-stage-msg-desc">正在挑一条能用的线路…</div>
+                    </div>
+                  ) : null}
+                </div>
                 <div className="player-url mono" title={url || rawUrl}>
                   <span className="player-url-text">{url || rawUrl}</span>
                 </div>
@@ -1402,6 +1554,12 @@ export function Live(): JSX.Element {
                   {hidden.length ? ` · 其中 ${hidden.length} 个没探到可用线路` : ''}
                 </span>
                 <span className="grow" />
+                <span
+                  className="live-switch-hint"
+                  title="Enter 进入/退出全屏，ESC 退出全屏；触摸板双指左右滑动一次切一个台，或按键盘 ← / → 方向键切换频道"
+                >
+                  ← → 或触摸板左右滑切台 · Enter 全屏
+                </span>
                 {hidden.length || showDead ? (
                   <button
                     type="button"

@@ -150,23 +150,27 @@ export function Player(): JSX.Element {
   const line = detail?.lines[lineIndex]
   const episode = line?.episodes[epIndex]
 
-  // 播放页快捷键：空格 播放/暂停，回车 全屏/退出全屏
+  // 播放页快捷键：空格 播放/暂停，回车 全屏/退出全屏。
+  // Artplayer 内置 Space 热键已禁用，这里作为唯一入口，避免点击播放器后双重触发相互抵消。
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== ' ' && e.key !== 'Enter') return
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       const target = e.target as HTMLElement | null
       const tag = target?.tagName
       if (
         tag === 'INPUT' ||
         tag === 'TEXTAREA' ||
         tag === 'SELECT' ||
-        tag === 'BUTTON' ||
-        tag === 'A' ||
         target?.isContentEditable ||
         document.querySelector('.modal-backdrop')
       ) {
         return
       }
+      // 播放器控制栏按钮/链接获得焦点时仍交给空格切播放暂停；
+      // 页面其它按钮（选集、外部播放器等）则保留其默认空格行为
+      const inPlayer = Boolean(target?.closest('.art-video-player'))
+      if (!inPlayer && (tag === 'BUTTON' || tag === 'A')) return
       const art = artRef.current
       if (!art?.video) return
       e.preventDefault()
@@ -368,6 +372,7 @@ export function Player(): JSX.Element {
         url,
         referer,
         accent: settings?.accent,
+        disableSpaceHotkey: true,
         filterAds: settings?.filterAds !== false,
         onHlsAdsFiltered: (count, duration) => {
           if (!alive || playback.adToastShown) return

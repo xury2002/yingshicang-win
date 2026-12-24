@@ -26,7 +26,7 @@ function formatSpeed(bytesPerSec: number): string {
 
 /** 给 hls.js 的分片请求带上 Referer：不少 CDN 会校验来源 */
 function makeM3u8Loader(
-  referer?: string,
+  referer?: string | (() => string | undefined),
   onSpeed?: (bytesPerSec: number) => void,
   onNetworkFallback?: () => boolean,
   adFilter?: { allowTrim: boolean; onFiltered?: (count: number, duration: number) => void }
@@ -38,6 +38,12 @@ function makeM3u8Loader(
       host.hls = undefined
     }
     hlsTimeCuts.delete(art)
+    const activeReferer = typeof referer === 'function' ? referer() : referer
+    // 直播页用同一个实例热切换地址：直链（.ts / .mp4）交给原生 video，不经 hls.js
+    if (!isHls(url)) {
+      video.src = url
+      return
+    }
     if (Hls.isSupported()) {
       const hls = new Hls({
         ...(adFilter
@@ -64,10 +70,10 @@ function makeM3u8Loader(
         manifestLoadingMaxRetry: 3,
         levelLoadingMaxRetry: 4,
         fragLoadingMaxRetry: 4,
-        xhrSetup: referer
+        xhrSetup: activeReferer
           ? (xhr): void => {
               try {
-                xhr.setRequestHeader('Referer', referer)
+                xhr.setRequestHeader('Referer', activeReferer)
               } catch {
                 /* 某些环境不允许设置，忽略 */
               }
@@ -209,7 +215,12 @@ function subtitleType(sub: SubtitleTrack): 'srt' | 'ass' | 'vtt' {
 
 export interface ArtOptions {
   url: string
-  referer?: string
+  /** 防盗链 Referer，支持函数以便热切换频道时动态读取当前地址的 referer */
+  referer?: string | (() => string | undefined)
+  /** 直播页常驻实例：始终挂载 m3u8 自定义 loader，支持用 switchUrl 热切换而不销毁实例 */
+  hotSwitch?: boolean
+  /** 禁用 Artplayer 内置 Space 热键（播放页自行提供全局空格播放/暂停，避免双重触发抵消） */
+  disableSpaceHotkey?: boolean
   accent?: string
   poster?: string
   /** 直播源通常没有时长/倍速的意义 */
@@ -420,7 +431,7 @@ export function loadArtDanmaku(art: Artplayer | null, items: DanmakuItem[]): voi
 export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
   const hls = isHls(opts.url)
   const proxyMatch = /^(http:\/\/127\.0\.0\.1:\d+)\/stream\/([a-f0-9]{16,64})(?:\/|$)/i.exec(opts.url)
-  const canBoostAudio = Boolean(proxyMatch || hls)
+  const canBoostAudio = Boolean(proxyMatch || hls || opts.hotSwitch)
   const BOOST_STORAGE_KEY = 'tvbox_audio_boost'
   type BoostMode = 'auto' | 1 | 2 | 4 | 6 | 8
   const readSavedBoost = (): BoostMode => {
@@ -461,7 +472,7 @@ export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
     url: opts.url,
     // type / customType / poster / subtitle 都只在有值时才传，避免 Artplayer 校验抛错。
     ...(opts.poster ? { poster: opts.poster } : {}),
-    ...(hls
+    ...(hls || opts.hotSwitch
       ? {
           type: 'm3u8' as const,
           customType: {
@@ -547,8 +558,16 @@ export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
     airplay: true,
     theme: opts.accent ?? '#2563EB',
     lang: 'zh-CN',
-    moreVideoAttr: opts.referer || proxyMatch ? { crossOrigin: 'anonymous' } : {}
+    moreVideoAttr: (typeof opts.referer === 'function' ? opts.referer() : opts.referer) || proxyMatch
+      ? { crossOrigin: 'anonymous' }
+      : {}
   })
+
+  // 播放页自己用全局监听处理空格播放/暂停；移除内置 Space 热键，避免点击播放器后两者双重触发相互抵消。
+  // 其余方向键 / Esc 热键保留。
+  if (opts.disableSpaceHotkey) {
+    delete art.hotkey.keys['Space']
+  }
 
   const resEl = art.layers['hud-resolution'] as HTMLElement | undefined
   const speedEl = art.layers['hud-speed'] as HTMLElement | undefined

@@ -510,7 +510,9 @@ function registerIpc(): void {
   // 本地分享码
   ipcMain.handle(IPC.shareEncode, (_e, payload) => encodeShare(payload))
   ipcMain.handle(IPC.shareInspect, (_e, code: string) => inspectShare(code))
-  ipcMain.handle(IPC.shareImport, async (_e, code: string) => importShare(code))
+  ipcMain.handle(IPC.shareImport, async (_e, code: string, opts?: { applySites?: boolean }) =>
+    importShare(code, opts)
+  )
 
   ipcMain.handle(IPC.liveLoad, (_e, force?: boolean) => loadLive(Boolean(force)))
   ipcMain.handle(IPC.liveResolve, (_e, url: string) => resolveRoomUrl(url))

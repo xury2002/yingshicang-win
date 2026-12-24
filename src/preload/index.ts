@@ -7,6 +7,7 @@ import type {
   AvailableAppUpdate,
   BossKeyStatus,
   BossKeyVisibilityEvent,
+  LiveSwitchChannelEvent,
   CategoryBucket,
   CategoryPage,
   CompanionStatus,
@@ -71,6 +72,14 @@ const api = {
       ipcRenderer.on(IPC.bossKeyVisibility, listener)
       return () => {
         ipcRenderer.removeListener(IPC.bossKeyVisibility, listener)
+      }
+    },
+    /** 全局快捷键切换直播上一个/下一个频道，返回取消订阅函数 */
+    onSwitchChannel: (cb: (event: LiveSwitchChannelEvent) => void): (() => void) => {
+      const listener = (_e: unknown, event: LiveSwitchChannelEvent): void => cb(event)
+      ipcRenderer.on(IPC.liveSwitchChannel, listener)
+      return () => {
+        ipcRenderer.removeListener(IPC.liveSwitchChannel, listener)
       }
     }
   },
@@ -215,13 +224,16 @@ const api = {
     share: {
       encode: (payload: SharePayload): Promise<string> => ipcRenderer.invoke(IPC.shareEncode, payload),
       inspect: (code: string): Promise<ShareInspectResult> => ipcRenderer.invoke(IPC.shareInspect, code),
-      import: (code: string): Promise<{
+      import: (
+        code: string,
+        opts?: { applySites?: boolean }
+      ): Promise<{
         ok: boolean
         error?: string
         expired?: boolean
         sites: number
         liveSources: number
-      }> => ipcRenderer.invoke(IPC.shareImport, code)
+      }> => ipcRenderer.invoke(IPC.shareImport, code, opts)
     }
   },
 

@@ -8,6 +8,7 @@ import type {
   SiteType
 } from '@shared/types'
 import { siteFavoriteFingerprint } from './siteFavorites'
+import { upsertSharedSitesSource } from './sources'
 import { readStore, writeStore } from './store'
 
 /**
@@ -141,7 +142,10 @@ export function inspectShare(code: string): ShareInspectResult {
 }
 
 /** 校验并导入分享码内容到本地收藏，返回新增条数 */
-export async function importShare(code: string): Promise<{
+export async function importShare(
+  code: string,
+  opts?: { applySites?: boolean }
+): Promise<{
   ok: boolean
   error?: string
   expired?: boolean
@@ -185,5 +189,10 @@ export async function importShare(code: string): Promise<{
   if (addedSites) writeStore(SITE_KEY, nextSites)
   if (addedLive) writeStore(LIVE_KEY, nextLive)
   if (addedSites || addedLive) onImported?.()
+  // 全新安装的欢迎页导入分享码时，把站点一并落地成本地配置源，
+  // 否则收藏站点不会进入可搜索列表，用户仍卡在欢迎页无法观看。
+  if (opts?.applySites && incomingSites.length) {
+    await upsertSharedSitesSource(incomingSites)
+  }
   return { ok: true, sites: addedSites, liveSources: addedLive }
 }

@@ -599,6 +599,10 @@ export interface BossKeySettings {
   accelerator: string
   /** 隐藏窗口时是否暂停正在播放的音视频 */
   pauseOnHide: boolean
+  /** 直播切换上一个台的全局快捷键，留空不启用 */
+  prevChannel?: string
+  /** 直播切换下一个台的全局快捷键，留空不启用 */
+  nextChannel?: string
 }
 
 export interface BossKeyStatus {
@@ -606,11 +610,22 @@ export interface BossKeyStatus {
   accelerator: string
   registered: boolean
   error?: string
+  prevChannel?: string
+  nextChannel?: string
+  prevRegistered?: boolean
+  nextRegistered?: boolean
+  prevError?: string
+  nextError?: string
 }
 
 export interface BossKeyVisibilityEvent {
   hidden: boolean
   pauseOnHide: boolean
+}
+
+export interface LiveSwitchChannelEvent {
+  /** -1 上一个台，1 下一个台 */
+  dir: -1 | 1
 }
 
 export interface AppSettings {

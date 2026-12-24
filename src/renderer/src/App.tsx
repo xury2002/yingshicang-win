@@ -1,8 +1,10 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { YscTopNav } from '@/components/YscTopNav'
 import { Toasts } from '@/components/Toasts'
+import { Icon } from '@/components/icons'
 import { useApp } from '@/store/useApp'
+import type { ShareInspectResult } from '@shared/types'
 import { Home } from '@/pages/Home'
 import { Search } from '@/pages/Search'
 import { Detail } from '@/pages/Detail'
@@ -18,6 +20,8 @@ export default function App(): JSX.Element {
   const ready = useApp((s) => s.ready)
   const init = useApp((s) => s.init)
   const sources = useApp((s) => s.sources)
+  // 分享码可能只含直播源（不含站点），导入成功也应允许离开欢迎页进入主界面
+  const [shareEntered, setShareEntered] = useState(false)
 
   useEffect(() => {
     void init()
@@ -48,8 +52,8 @@ export default function App(): JSX.Element {
     )
   }
 
-  const noSources = sources.length === 0
-  const homeElement = noSources ? <FirstRun /> : <Home />
+  const noSources = sources.length === 0 && !shareEntered
+  const homeElement = noSources ? <FirstRun onShared={() => setShareEntered(true)} /> : <Home />
 
   return (
     <div className="app-shell ysc-shell">
@@ -75,8 +79,55 @@ export default function App(): JSX.Element {
   )
 }
 
-/** 首次启动：还没有任何配置源，引导用户先导入订阅或一键添加内置模板 */
-function FirstRun(): JSX.Element {
+/** 首次启动：还没有任何配置源，引导用户导入订阅配置或填入分享码接收分享 */
+function FirstRun({ onShared }: { onShared: () => void }): JSX.Element {
+  const notify = useApp((s) => s.notify)
+  const refreshSources = useApp((s) => s.refreshSources)
+  const refreshSites = useApp((s) => s.refreshSites)
+  const [code, setCode] = useState('')
+  const [inspecting, setInspecting] = useState(false)
+  const [inspectResult, setInspectResult] = useState<ShareInspectResult | null>(null)
+  const [importing, setImporting] = useState(false)
+
+  const inspect = useCallback(async (): Promise<void> => {
+    setInspectResult(null)
+    if (!code.trim()) {
+      notify('请先填入分享码', 'warn')
+      return
+    }
+    setInspecting(true)
+    try {
+      setInspectResult(await window.api.live.share.inspect(code))
+    } catch (err) {
+      notify(`解析分享码失败：${(err as Error).message}`, 'danger')
+    } finally {
+      setInspecting(false)
+    }
+  }, [code, notify])
+
+  const doImport = useCallback(async (): Promise<void> => {
+    setImporting(true)
+    try {
+      // applySites：把分享里的站点一并落地成本地配置源，导入后即可直接搜索观看
+      const res = await window.api.live.share.import(code, { applySites: true })
+      if (!res.ok) {
+        setInspectResult({ ok: false, expired: res.expired, error: res.error })
+        notify(res.error ?? '导入失败', 'warn')
+        return
+      }
+      notify(`已接收分享：新增 ${res.sites} 个站点、${res.liveSources} 个直播源`, 'success')
+      setCode('')
+      setInspectResult(null)
+      await Promise.all([refreshSources(), refreshSites()])
+      // 若分享里只有直播源、没有站点，配置源仍为 0，手动允许进入主界面查看直播
+      if (!res.sites) onShared()
+    } catch (err) {
+      notify(`导入分享失败：${(err as Error).message}`, 'danger')
+    } finally {
+      setImporting(false)
+    }
+  }, [code, refreshSources, refreshSites, onShared, notify])
+
   return (
     <div className="page">
       <div className="first-run">
@@ -92,6 +143,59 @@ function FirstRun(): JSX.Element {
           <NavLink to="/netdisk" className="btn">
             登录网盘账号（可选）
           </NavLink>
+        </div>
+
+        <div className="first-run-share">
+          <div className="first-run-share-title">
+            <Icon name="link" size={14} />
+            已有朋友发来的分享码？填入即可接收站点与直播源
+          </div>
+          <textarea
+            className="input first-run-share-code"
+            rows={3}
+            placeholder="在此粘贴分享码（以 YH1- 开头，1 天内有效）"
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value)
+              setInspectResult(null)
+            }}
+          />
+          <div className="first-run-share-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={!code.trim() || inspecting}
+              onClick={() => void inspect()}
+            >
+              {inspecting ? <span className="spin" /> : <Icon name="search" size={13} />}
+              解析预览
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={!code.trim() || importing || inspecting}
+              onClick={() => void doImport()}
+            >
+              {importing ? <span className="spin" /> : <Icon name="download" size={13} />}
+              导入分享
+            </button>
+          </div>
+          {inspectResult ? (
+            inspectResult.ok ? (
+              <div className="share-inspect ok">
+                <Icon name="check" size={14} />
+                <span>
+                  分享有效 · 含 {inspectResult.sites?.length ?? 0} 个站点、
+                  {inspectResult.liveSources?.length ?? 0} 个直播源
+                </span>
+              </div>
+            ) : (
+              <div className="share-inspect bad">
+                <Icon name="alert" size={14} />
+                <span>{inspectResult.error ?? '分享码无效'}</span>
+              </div>
+            )
+          ) : null}
         </div>
 
         <div className="first-run-steps">

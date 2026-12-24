@@ -64,7 +64,11 @@ export async function getSettings(): Promise<AppSettings> {
         typeof stored.bossKey?.accelerator === 'string' && stored.bossKey.accelerator.trim()
           ? stored.bossKey.accelerator.trim()
           : DEFAULT_SETTINGS.bossKey!.accelerator,
-      pauseOnHide: stored.bossKey?.pauseOnHide !== false
+      pauseOnHide: stored.bossKey?.pauseOnHide !== false,
+      prevChannel:
+        typeof stored.bossKey?.prevChannel === 'string' ? stored.bossKey.prevChannel.trim() : '',
+      nextChannel:
+        typeof stored.bossKey?.nextChannel === 'string' ? stored.bossKey.nextChannel.trim() : ''
     },
     liveDisabledSourceUrls: Array.isArray(stored.liveDisabledSourceUrls)
       ? [

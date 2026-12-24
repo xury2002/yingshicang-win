@@ -62,6 +62,44 @@
   justify-content: center;
 }
 
+.first-run-share {
+  margin: var(--gap-l) auto 0;
+  max-width: 520px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  text-align: left;
+}
+
+.first-run-share-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  margin-bottom: 10px;
+}
+
+.first-run-share-code {
+  width: 100%;
+  resize: vertical;
+  font-size: 13px;
+  font-family: var(--font-mono, monospace);
+}
+
+.first-run-share-actions {
+  margin-top: 10px;
+  display: flex;
+  gap: var(--gap-s);
+  justify-content: flex-end;
+}
+
+.first-run-share .share-inspect {
+  margin-top: 10px;
+}
+
 .first-run-steps {
   margin-top: 40px;
   display: flex;
@@ -1999,6 +2037,10 @@
   color: var(--text);
 }
 
+.live-stage-holder {
+  position: relative;
+}
+
 .live-stage {
   aspect-ratio: 16 / 9;
   max-height: 46vh;
@@ -2010,6 +2052,17 @@
 .live-stage .art-video-player {
   width: 100%;
   height: 100%;
+}
+
+/* 换地址 / 挑线路提示以覆盖层叠在常驻播放器上，不卸载播放器 DOM，保住全屏 */
+.live-stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: var(--radius-l);
+  background: #000;
+  aspect-ratio: 16 / 9;
+  max-height: 46vh;
 }
 
 /* 房间号频道现换地址时的占位（虎牙/抖音的地址带防盗链，只能点开时现换） */
@@ -2101,6 +2154,33 @@
   margin-bottom: var(--gap-s);
   font-size: 12px;
   color: var(--text-3);
+}
+
+.live-switch-hint {
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+/* 直播网页全屏：纯画面，切台时不弹进度条、通知、控制栏与鼠标指针 */
+body.live-cinema,
+body.live-cinema * {
+  cursor: none !important;
+}
+
+.art-video-player.art-fullscreen-web .art-bottom,
+.art-video-player.art-fullscreen-web .art-notice,
+.art-video-player.art-fullscreen-web .art-setting,
+.art-video-player.art-fullscreen-web .art-contextmenus,
+.art-video-player.art-fullscreen-web .art-layer,
+.art-video-player.art-fullscreen-web .art-loading,
+.art-video-player.art-fullscreen-web .art-mask,
+.art-video-player.art-fullscreen-web .art-state,
+.art-video-player.art-fullscreen-web .art-info,
+.art-video-player.art-fullscreen-web .art-tooltip,
+.art-video-player.art-fullscreen-web.art-mini-progress-bar .art-bottom,
+body.live-cinema .toasts,
+body.live-cinema .live-stage-overlay {
+  display: none !important;
 }
 
 .live-channel.is-dead {
