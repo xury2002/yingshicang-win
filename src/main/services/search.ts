@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio'
 import type { SearchOptions, SearchResponse, Site, SiteSearchResult, Vod } from '@shared/types'
-import { asArray, buildCmsUrl, isCmsOk } from './cms'
-import { fetchText, parseLooseJson } from './http'
+import { asArray, buildCmsUrl, isCmsOk, parseCmsResponse } from './cms'
+import { fetchText } from './http'
 import { absolutize, extract } from './htmlRules'
 import { getSettings } from './settings'
 import { getSites, resolveHeader } from './sites'
@@ -46,11 +46,11 @@ async function searchCms(site: Site, wd: string, limit: number, timeout: number)
   // 搜索用 ac=detail：MacCMS V10 的 detail 同时支持 wd 关键词，且一次就带回
   // vod_play_url，省掉一次详情请求。只有配置作者在模板里写了 {ac} 时，才按
   // TVBox 惯例填 videolist（部分老版本 CMS 只认这个写法）。
-  const ac = /\{ac\}/i.test(site.api) ? 'videolist' : 'detail'
+  const ac = site.type === 'xml_cms' || /\{ac\}/i.test(site.api) ? 'videolist' : 'detail'
   const url = buildCmsUrl(site, { ac, wd, pg: 1 })
   const header = await resolveHeader(site, url)
   const text = await fetchText(url, { header, timeout })
-  const payload = parseLooseJson<Record<string, unknown>>(text)
+  const payload = parseCmsResponse<Record<string, unknown>>(text)
   if (!isCmsOk(payload)) {
     throw new Error(`接口返回异常：${String(payload?.msg ?? 'code 非成功')}`)
   }
@@ -116,7 +116,7 @@ export async function searchSite(
     let list: Vod[]
     if (isSpiderSite(site)) {
       list = await spiderSearch(site, wd, limit)
-    } else if (site.type === 3 || site.type === 4) {
+    } else if (site.type === 3 || site.type === 4 || site.type === 'xml_cms') {
       list = await searchCms(site, wd, limit, timeout)
     } else if (site.type === 1) {
       list = await searchHtml(site, wd, limit, timeout)

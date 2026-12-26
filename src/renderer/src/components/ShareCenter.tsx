@@ -28,6 +28,8 @@ function siteTypeLabel(type: SiteFavorite['type']): string {
       return 'T4 接口'
     case 'csp_jar':
       return '虫包站'
+    case 'xml_cms':
+      return 'XML CMS'
     default:
       return '站点'
   }

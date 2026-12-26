@@ -1,6 +1,6 @@
 import type { HomeSection, Site } from '@shared/types'
-import { asArray, buildCmsBrowseUrl, buildCmsUrl, isCmsOk } from './cms'
-import { fetchText, parseLooseJson } from './http'
+import { asArray, buildCmsBrowseUrl, buildCmsUrl, isCmsOk, parseCmsResponse } from './cms'
+import { fetchText } from './http'
 import { cmsItemToVod } from './search'
 import { getSettings } from './settings'
 import { getSites, resolveHeader } from './sites'
@@ -29,7 +29,7 @@ interface Plan {
 /** 支持首页内容位的站点类型：苹果CMS 与 原生蜘蛛/JS/T4 */
 function isHomeSupported(site: Site): boolean {
   const hasEndpoint = isSpiderSite(site) ? Boolean(site.sites?.length || site.api) : Boolean(site.api)
-  return (site.type === 3 || site.type === 4 || isSpiderSite(site)) && site.enabled && !site.unsupported && hasEndpoint
+  return (site.type === 3 || site.type === 4 || site.type === 'xml_cms' || isSpiderSite(site)) && site.enabled && !site.unsupported && hasEndpoint
 }
 
 async function buildPlan(): Promise<{ plans: Plan[]; missing: HomeSection[] }> {
@@ -64,19 +64,27 @@ async function loadSection(plan: Plan): Promise<HomeSection> {
   }
   try {
     if (isSpiderSite(plan.site)) {
-      const items = plan.typeId
-        ? (await spiderCategory(plan.site, plan.typeId, 1)).list.slice(0, LIMIT)
-        : (await spiderHome(plan.site)).list.slice(0, LIMIT)
+      const homeRes = plan.typeId ? null : await spiderHome(plan.site)
+      let items = plan.typeId
+        ? (await spiderCategory(plan.site, plan.typeId, 1)).list
+        : homeRes!.list
+      // 不少 XPath 虫包的 homeContent 只返回分类、列表为空，此时退回第一个分类取内容
+      if (!items.length && !plan.typeId && homeRes?.classes.length) {
+        const first = homeRes.classes.find((c) => c.id)
+        if (first) items = (await spiderCategory(plan.site, first.id, 1)).list
+      }
+      items = items.slice(0, LIMIT)
       if (!items.length) return { ...base, items: [], error: '这一个内容位没有返回数据' }
       return { ...base, items }
     }
 
     // ac=detail 会连 vod_play_url 一起带回来，点进详情就不用再请求一次
+    const ac = plan.site.type === 'xml_cms' ? 'videolist' : 'detail'
     const url = plan.typeId
-      ? buildCmsBrowseUrl(plan.site, 'detail', [plan.typeId], 1)
-      : buildCmsUrl(plan.site, { ac: 'detail', pg: 1 })
+      ? buildCmsBrowseUrl(plan.site, ac, [plan.typeId], 1)
+      : buildCmsUrl(plan.site, { ac, pg: 1 })
     const text = await fetchText(url, { header: await resolveHeader(plan.site, url) })
-    const payload = parseLooseJson(text)
+    const payload = parseCmsResponse(text)
     if (!isCmsOk(payload)) {
       const msg = String((payload as Record<string, unknown>)?.msg ?? '') || 'code 非成功'
       return { ...base, items: [], error: `接口返回异常：${msg}` }

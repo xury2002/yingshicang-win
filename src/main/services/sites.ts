@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio'
 import type { Site, TestResult } from '@shared/types'
-import { buildCmsUrl, isCmsOk } from './cms'
+import { buildCmsUrl, isCmsOk, parseCmsResponse } from './cms'
 import { fetchText, matchHeaderRules } from './http'
 import { getSettings } from './settings'
 import { getParsed, listSources } from './sources'
@@ -21,7 +21,7 @@ export interface SiteOverride {
 
 type OverrideMap = Record<string, SiteOverride>
 
-const HOME_SOURCE_TYPES = new Set<Site['type']>([3, 4, 'netdisk_spider', 'js_spider', 't4', 'csp_jar'])
+const HOME_SOURCE_TYPES = new Set<Site['type']>([3, 4, 'xml_cms', 'netdisk_spider', 'js_spider', 't4', 'csp_jar'])
 
 async function readOverrides(): Promise<OverrideMap> {
   const data = await readStore<OverrideMap>(NAME, {})
@@ -176,11 +176,11 @@ export async function testSite(key: string): Promise<TestResult> {
       return recordTestResult(key, res)
     }
 
-    if (site.type === 3 || site.type === 4) {
-      const url = buildCmsUrl(site, { ac: 'detail', pg: 1 })
+    if (site.type === 3 || site.type === 4 || site.type === 'xml_cms') {
+      const url = buildCmsUrl(site, { ac: site.type === 'xml_cms' ? 'videolist' : 'detail', pg: 1 })
       const header = await resolveHeader(site, url)
       const text = await fetchText(url, { header, timeout })
-      const payload = JSON.parse(text.replace(/^\uFEFF/, '').trim())
+      const payload = parseCmsResponse(text)
       if (!isCmsOk(payload)) {
         return recordTestResult(key, {
           ok: false,

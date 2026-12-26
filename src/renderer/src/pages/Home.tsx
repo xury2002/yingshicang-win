@@ -149,6 +149,7 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
           !s.unsupported &&
           (s.type === 3 ||
             s.type === 4 ||
+            s.type === 'xml_cms' ||
             s.type === 'netdisk_spider' ||
             s.type === 'js_spider' ||
             s.type === 't4' ||

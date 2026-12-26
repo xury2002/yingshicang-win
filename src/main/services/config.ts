@@ -27,6 +27,8 @@ const STRING_TYPE_MAP: Record<string, SiteType> = {
   '苹果cms': 3,
   api: 4,
   json: 4,
+  xml: 'xml_cms',
+  xmlcms: 'xml_cms',
   html: 1,
   web: 1,
   rule: 1,
@@ -234,8 +236,13 @@ function resolveSpiderClassification(
     return { type: 'netdisk_spider', spiderTemplate: extTemplate }
   }
 
-  // 6. 传统站点类型归类（苹果CMS / 网页规则 / CMS变体 / 未知）
+  // 6. 传统站点类型归类（TVBox 约定：0=XML CMS，1=JSON CMS，3=Spider；本应用另外用 1 表示带 rules 的网页规则）
   if (typeof rawType === 'number' && [0, 1, 2, 3, 4].includes(rawType)) {
+    const isHttp = /^https?:\/\//i.test(api)
+    // TVBox 的 type 0 + http 接口是 XML CMS（如 api.php/provide/vod/at/xml/、api.php?ac=list）
+    if (rawType === 0 && isHttp) return { type: 'xml_cms' }
+    // TVBox 的 type 1 + http 接口且没有 HTML 解析规则是 JSON 苹果 CMS，不是网页规则
+    if (rawType === 1 && isHttp && !(rules && (rules.list || rules.search))) return { type: 3 }
     return { type: rawType as SiteType }
   }
   if (typeKey) {
@@ -248,6 +255,7 @@ function resolveSpiderClassification(
     return { type: 2 }
   }
   if (rules && (rules.list || rules.search)) return { type: 1 }
+  if (/at\/xml|\/xml(\/|\?|$)/i.test(api)) return { type: 'xml_cms' }
   if (/provide\/vod|api\.php|\/vod\//i.test(api)) return { type: 3 }
   if (api) return { type: 4 }
   return { type: 2 }
@@ -351,7 +359,7 @@ export function normalizeSite(input: unknown, ctx: SiteNormalizeContext): Site |
     jar: ownJar || undefined,
     searchable: flag(raw.searchable, true),
     quickSearch: flag(raw.quickSearch, flag(raw.searchable, true)),
-    filterable: flag(raw.filterable, type === 3 || type === 4 || type === 'netdisk_spider' || type === 't4' || type === 'csp_jar'),
+    filterable: flag(raw.filterable, type === 3 || type === 4 || type === 'xml_cms' || type === 'netdisk_spider' || type === 't4' || type === 'csp_jar'),
     playerType: Number(raw.playerType ?? 1) || 1,
     categories: Array.isArray(raw.categories) ? raw.categories.map(String) : undefined,
     style:
@@ -408,6 +416,8 @@ export function normalizeSite(input: unknown, ctx: SiteNormalizeContext): Site |
     site.searchable = false
     site.quickSearch = false
   } else if (type === 0) {
+    // 走到这里的 type 0 是「没有 http 接口」的旧式 Java Spider，桌面端无法运行；
+    // 带 http 接口的 type 0 已在上面归类为 XML CMS
     site.unsupported = '需要配套 Spider（jar/dex），桌面端无法运行'
     site.searchable = false
     site.quickSearch = false

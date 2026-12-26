@@ -1,10 +1,12 @@
 import { app } from 'electron'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, promises as fsp, readdirSync } from 'node:fs'
 import http from 'node:http'
-import { join } from 'node:path'
+import { dirname, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import type { CompanionStatus, Site } from '@shared/types'
 import { readNetdiskStore } from './netdisk/store'
+import { fetchText } from './http'
+import { listSources } from './sources'
 
 /**
  * JVM 虫包解析服务（companion-service）的进程管理与 HTTP RPC。
@@ -339,15 +341,67 @@ interface CompanionEnvelope {
   msg?: string
 }
 
-function siteSignature(site: Site): string {
-  return `${site.api}|${site.ext ?? ''}|${site.spiderJar ?? site.jar ?? ''}`
+const extCache = new Map<string, string>()
+
+/**
+ * 站点 ext 可能是内联 JSON，也可能是相对配置源的路径（如 ./ext/feitu.json）或绝对地址。
+ * TVBox 会把相对路径按配置地址解析成文件内容再交给 spider.init；这里做同样的事，
+ * 否则虫包拿到的是路径字符串，init 解析失败后调用会报 this.b is null 之类的 NPE。
+ */
+async function resolveSiteExt(site: Site): Promise<string> {
+  const raw = (site.ext ?? '').trim()
+  if (!raw) return ''
+  if (raw.startsWith('{') || raw.startsWith('[')) return raw
+  const pathLike = /^(\.{0,2}[\\/]|https?:\/\/)/i.test(raw) || /\.json(\?|#|$)/i.test(raw)
+  if (!pathLike) return raw
+
+  const loadUrl = async (target: string): Promise<string> => {
+    const hit = extCache.get(target)
+    if (hit !== undefined) return hit
+    try {
+      const text = (await fetchText(target, { timeout: 20 })).trim()
+      if (text) {
+        extCache.set(target, text)
+        return text
+      }
+    } catch {
+      /* 拉不到就退回原值，让虫包自己报错 */
+    }
+    return ''
+  }
+
+  if (/^https?:\/\//i.test(raw)) return (await loadUrl(raw)) || raw
+
+  const sources = await listSources()
+  const source = sources.find((s) => s.id === site.sourceId)
+  const base = source?.activeWarehouse || source?.url || ''
+  if (!base) return raw
+  if (/^https?:\/\//i.test(base)) {
+    let target: string
+    try {
+      target = new URL(raw, base).href
+    } catch {
+      return raw
+    }
+    return (await loadUrl(target)) || raw
+  }
+  try {
+    const abs = isAbsolute(raw) ? raw : resolvePath(dirname(base), raw)
+    return (await fsp.readFile(abs, 'utf8')).trim() || raw
+  } catch {
+    return raw
+  }
 }
 
-function siteLoadPayload(site: Site): Record<string, string> {
+async function siteSignature(site: Site): Promise<string> {
+  return `${site.api}|${await resolveSiteExt(site)}|${site.spiderJar ?? site.jar ?? ''}`
+}
+
+async function siteLoadPayload(site: Site): Promise<Record<string, string>> {
   return {
     key: site.key,
     api: site.api,
-    ext: site.ext ?? '',
+    ext: await resolveSiteExt(site),
     jar: site.spiderJar ?? site.jar ?? '',
     originalKey: site.key
   }
@@ -358,7 +412,7 @@ export async function ensureCompanionSite(site: Site): Promise<void> {
   const jar = site.spiderJar ?? site.jar ?? ''
   if (!jar) throw new Error('站点缺少 spider jar 地址')
   await ensureCompanion()
-  const sig = siteSignature(site)
+  const sig = await siteSignature(site)
   if (st.loaded.get(site.key) === sig) {
     touchIdle()
     return
@@ -369,7 +423,7 @@ export async function ensureCompanionSite(site: Site): Promise<void> {
     if (st.loaded.get(site.key) === sig) return
   }
   const task = (async () => {
-    const res = await postJson<CompanionEnvelope>('/spider/load', siteLoadPayload(site), {
+    const res = await postJson<CompanionEnvelope>('/spider/load', await siteLoadPayload(site), {
       timeoutMs: 120_000
     })
     if (res.code !== 0) {
@@ -399,7 +453,7 @@ export async function callCompanion(
   const payload = {
     siteKey: site.key,
     api: site.api,
-    ext: site.ext ?? '',
+    ext: await resolveSiteExt(site),
     jar: site.spiderJar ?? site.jar ?? '',
     originalKey: site.key,
     method,

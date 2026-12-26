@@ -1,6 +1,6 @@
 import type { CategoryBucket, CategoryPage, CategorySub, Site, SiteClass, SiteSearchResult, Vod } from '@shared/types'
-import { buildCmsBrowseUrl, buildCmsUrl, asArray, isCmsOk } from './cms'
-import { fetchText, parseLooseJson } from './http'
+import { buildCmsBrowseUrl, buildCmsUrl, asArray, isCmsOk, parseCmsResponse } from './cms'
+import { fetchText } from './http'
 import { cmsItemToVod } from './search'
 import { getSettings } from './settings'
 import { getSites, resolveHeader } from './sites'
@@ -84,7 +84,7 @@ async function loadClasses(site: Site): Promise<SiteClass[]> {
       } else {
         const url = buildCmsUrl(site, { ac: 'list' })
         const text = await fetchText(url, { header: await resolveHeader(site, url) })
-        const payload = parseLooseJson(text)
+        const payload = parseCmsResponse(text)
         if (!isCmsOk(payload)) return []
         classes = normalizeClasses((payload as Record<string, unknown>).class)
       }
@@ -110,7 +110,7 @@ export async function listCategories(): Promise<CategoryBucket[]> {
   if (!selectedKey) return []
 
   const site = (await getSites()).find(
-    (s) => s.key === selectedKey && s.enabled && !s.unsupported && (s.type === 3 || s.type === 4 || isSpiderSite(s))
+    (s) => s.key === selectedKey && s.enabled && !s.unsupported && (s.type === 3 || s.type === 4 || s.type === 'xml_cms' || isSpiderSite(s))
   )
   if (!site) return []
 
@@ -192,11 +192,11 @@ async function browseSite(
       }
     }
 
-    // ac=detail 会把 vod_play_url 一起带回来，详情页就不用再请求一次
-    const url = buildCmsBrowseUrl(site, 'detail', typeIds, page)
+    // ac=videolist 会把 vod_play_url 一起带回来，详情页就不用再请求一次（XML CMS 用 videolist）
+    const url = buildCmsBrowseUrl(site, site.type === 'xml_cms' ? 'videolist' : 'detail', typeIds, page)
     const text = await fetchText(url, { header: await resolveHeader(site, url) })
     const ms = Date.now() - started
-    const payload = parseLooseJson(text)
+    const payload = parseCmsResponse(text)
     if (!isCmsOk(payload)) {
       const msg = str((payload as Record<string, unknown>)?.msg) || '接口返回异常'
       return { result: fail(site, `接口返回异常：${msg}`, ms), pageCount: 0 }

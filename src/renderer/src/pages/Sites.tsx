@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/icons'
 import { useApp } from '@/store/useApp'
 
-const TYPE_ORDER: SiteType[] = ['netdisk_spider', 'js_spider', 't4', 3, 4, 1, 0, 2]
+const TYPE_ORDER: SiteType[] = ['netdisk_spider', 'js_spider', 't4', 3, 4, 'xml_cms', 1, 0, 2]
 
 /** 会话内保留筛选条件 */
 const savedSitesUi = {

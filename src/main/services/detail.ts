@@ -2,8 +2,8 @@ import * as cheerio from 'cheerio'
 import type { Cheerio } from 'cheerio'
 import type { AnyNode } from 'domhandler'
 import type { Episode, Line, Site, Vod, VodDetail } from '@shared/types'
-import { asArray, buildCmsUrl, isCmsOk } from './cms'
-import { fetchText, parseLooseJson } from './http'
+import { asArray, buildCmsUrl, isCmsOk, parseCmsResponse } from './cms'
+import { fetchText } from './http'
 import { cmsItemToVod } from './search'
 import { extract, selectAll } from './htmlRules'
 import { getSettings } from './settings'
@@ -43,10 +43,10 @@ export function parseLines(from: string, url: string, note = ''): Line[] {
 
 async function detailCms(site: Site, vodId: string): Promise<VodDetail> {
   const timeout = site.timeout ?? (await getSettings()).timeout
-  const url = buildCmsUrl(site, { ac: 'detail', ids: vodId })
+  const url = buildCmsUrl(site, { ac: site.type === 'xml_cms' ? 'videolist' : 'detail', ids: vodId })
   const header = await resolveHeader(site, url)
   const text = await fetchText(url, { header, timeout })
-  const payload = parseLooseJson<Record<string, unknown>>(text)
+  const payload = parseCmsResponse<Record<string, unknown>>(text)
   if (!isCmsOk(payload)) {
     throw new Error(`接口返回异常：${String(payload?.msg ?? 'code 非成功')}`)
   }
@@ -150,7 +150,7 @@ export async function getVodDetail(siteKey: string, vodId: string): Promise<VodD
   if (!vodId) throw new Error('缺少影片 id')
 
   if (isSpiderSite(site)) return spiderDetail(site, vodId)
-  if (site.type === 3 || site.type === 4) return detailCms(site, vodId)
+  if (site.type === 3 || site.type === 4 || site.type === 'xml_cms') return detailCms(site, vodId)
   if (site.type === 1) return detailHtml(site, vodId)
   throw new Error(site.unsupported ?? '该类型暂不支持获取详情')
 }

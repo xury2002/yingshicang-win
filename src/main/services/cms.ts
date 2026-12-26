@@ -1,4 +1,6 @@
+import * as cheerio from 'cheerio'
 import type { Site } from '@shared/types'
+import { parseLooseJson } from './http'
 
 /**
  * 苹果CMS(MacCMS V10) 接口地址构造。
@@ -47,7 +49,8 @@ export function buildCmsUrl(site: Site, query: CmsQuery): string {
     return out
   }
 
-  // 基地址模式：安全拼接查询串
+  // 基地址模式：安全拼接查询串。先去掉接口地址里自带的 ac=（如 api.php?ac=list），避免出现两个 ac
+  let base = api.replace(/([?&])ac=[^&]*/gi, '$1').replace(/\?&/g, '?').replace(/[?&]$/, '')
   const params = new URLSearchParams()
   if (query.ac) params.set('ac', query.ac)
   if (query.wd !== undefined) params.set('wd', query.wd)
@@ -56,9 +59,69 @@ export function buildCmsUrl(site: Site, query: CmsQuery): string {
   if (query.ids !== undefined) params.set('ids', String(query.ids))
 
   const qs = params.toString()
-  if (!qs) return url
-  const sep = url.includes('?') ? (url.endsWith('?') || url.endsWith('&') ? '' : '&') : '?'
-  return `${url}${sep}${qs}`
+  if (!qs) return base
+  const sep = base.includes('?') ? (base.endsWith('?') || base.endsWith('&') ? '' : '&') : '?'
+  return `${base}${sep}${qs}`
+}
+
+/** 解析 TVBox type 0 的 XML CMS（RSS）响应，转成与苹果 CMS JSON 相同的结构 */
+export function parseXmlCms(text: string): Record<string, unknown> | null {
+  try {
+    const $ = cheerio.load(text, { xmlMode: true })
+    const $list = $('list').first()
+    if (!$list.length) return null
+    const videos: Record<string, unknown>[] = []
+    $list.find('video').each((_i, el) => {
+      const $v = $(el)
+      const t = (sel: string): string => $v.children(sel).first().text().trim()
+      const froms: string[] = []
+      const urls: string[] = []
+      $v.find('dl dd').each((_j, d) => {
+        const body = $(d).text().trim()
+        if (!body) return
+        froms.push($(d).attr('flag') || `线路${froms.length + 1}`)
+        urls.push(body)
+      })
+      videos.push({
+        vod_id: t('id'),
+        vod_name: t('name'),
+        type_id: t('tid'),
+        type_name: t('type'),
+        vod_pic: t('pic'),
+        vod_remarks: t('note'),
+        vod_year: t('year'),
+        vod_area: t('area'),
+        vod_lang: t('lang'),
+        vod_actor: t('actor'),
+        vod_director: t('director'),
+        vod_content: t('des'),
+        vod_time: t('last'),
+        ...(froms.length ? { vod_play_from: froms.join('$$$'), vod_play_url: urls.join('$$$') } : {})
+      })
+    })
+    const classes: Array<{ type_id: string; type_name: string }> = []
+    $('class').find('ty').each((_i, el) => {
+      const id = $(el).attr('id') || ''
+      const name = $(el).text().trim()
+      if (id && name) classes.push({ type_id: id, type_name: name })
+    })
+    const page = Number($list.attr('page') || 1) || 1
+    const pagecount = Number($list.attr('pagecount') || 1) || 1
+    const total = Number($list.attr('recordcount') || videos.length) || videos.length
+    return { code: 1, page, pagecount, total, list: videos, class: classes }
+  } catch {
+    return null
+  }
+}
+
+/** 解析 CMS 响应：优先按 JSON，失败或 XML 响应则按 TVBox XML CMS 解析 */
+export function parseCmsResponse<T = Record<string, unknown>>(text: string): T {
+  const raw = String(text ?? '').replace(/^\uFEFF/, '').trim()
+  if (raw.startsWith('<')) {
+    const xml = parseXmlCms(raw)
+    if (xml) return xml as T
+  }
+  return parseLooseJson<T>(raw)
 }
 
 /**

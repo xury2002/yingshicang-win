@@ -8,7 +8,7 @@
  *   0=未适配的 Java Spider  1=网页规则  2=未知类型  3=苹果CMS  4=CMS变体
  *   'netdisk_spider'=原生网盘站模板  'js_spider'=外置JS热更新规则  't4'=远程T4接口
  */
-export type SiteType = 0 | 1 | 2 | 3 | 4 | 'netdisk_spider' | 'js_spider' | 't4' | 'csp_jar'
+export type SiteType = 0 | 1 | 2 | 3 | 4 | 'xml_cms' | 'netdisk_spider' | 'js_spider' | 't4' | 'csp_jar'
 
 export type NetdiskProviderId = 'quark' | 'uc' | 'alipan' | 'baidu' | 'tianyi' | 'pan115'
 
