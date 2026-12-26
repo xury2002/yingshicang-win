@@ -48,14 +48,20 @@ export const DEFAULT_SETTINGS: AppSettings = {
 /** 旧版默认蓝色强调色：未自定义过的老用户统一迁移到爆米花橙红 */
 const LEGACY_BLUE_ACCENTS = new Set(['#2563eb', '#0a84ff', '#007aff'])
 
+/** 仓库改名前的默认升级仓库：老配置里保存的旧地址自动迁到新仓库 */
+const LEGACY_UPDATE_REPOS = new Set(['xury2002/yingshicang-win'])
+
 export async function getSettings(): Promise<AppSettings> {
   const stored = await readStore<Partial<AppSettings>>(NAME, {})
   const storedAccent = typeof stored.accent === 'string' ? stored.accent.trim() : ''
   const accent = storedAccent && !LEGACY_BLUE_ACCENTS.has(storedAccent.toLowerCase()) ? storedAccent : DEFAULT_SETTINGS.accent
+  const storedRepo = typeof stored.updateRepo === 'string' ? stored.updateRepo.trim() : ''
+  const updateRepo = !storedRepo || LEGACY_UPDATE_REPOS.has(storedRepo.toLowerCase()) ? DEFAULT_SETTINGS.updateRepo : storedRepo
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
     accent,
+    updateRepo,
     homeSites: Array.isArray(stored.homeSites) ? stored.homeSites.filter((x) => typeof x === 'string' && x) : [],
     homeSiteOrder: Array.isArray(stored.homeSiteOrder)
       ? [...new Set(stored.homeSiteOrder.filter((x) => typeof x === 'string' && x))]

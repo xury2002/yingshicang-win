@@ -1,6 +1,6 @@
 # 爆米花
 
-[![Version](https://img.shields.io/badge/version-v1.0.23-2fa8ff)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.0.24-2fa8ff)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-16A34A)](LICENSE)
 
 Windows 桌面播放器外壳，提供简洁的播放界面、常用控制、个人设置与本地数据管理。
@@ -92,12 +92,12 @@ SF Pro / Segoe UI Variable 字体与通透留白。首页来源面板支持跟�
 
 ## 下载与安装
 
-前往 [GitHub Releases](https://github.com/xury2002/yingshicang-win/releases) 下载最新版本：
+前往 [GitHub Releases](https://github.com/xury2002/baomihua-win/releases) 下载最新版本：
 
 | 文件 | 说明 |
 | --- | --- |
-| `Baomihua-1.0.23-x64.exe` | Windows x64 安装版 |
-| `Baomihua-1.0.23-x64.zip` | Windows x64 便携版 |
+| `Baomihua-1.0.24-x64.exe` | Windows x64 安装版 |
+| `Baomihua-1.0.24-x64.zip` | Windows x64 便携版 |
 
 安装版可按向导选择安装位置；便携版解压后运行应用程序即可。首次运行如遇 Windows SmartScreen 提示，请按系统提示确认是否继续。
 

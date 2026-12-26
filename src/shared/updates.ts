@@ -1,5 +1,5 @@
 /** 默认升级通道：项目开源仓库的 GitHub Releases */
-export const DEFAULT_UPDATE_REPO = 'xury2002/yingshicang-win'
+export const DEFAULT_UPDATE_REPO = 'xury2002/baomihua-win'
 
 /**
  * 归一化用户填写的升级仓库。

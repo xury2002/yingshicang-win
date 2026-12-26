@@ -185,7 +185,7 @@ check('启动时自动检查并提示新版本', await waitFor(startupToastText,
 await sleep(6200)
 check('更新提示超过普通 Toast 的显示时长后仍保留', await evalJs(startupToastText), startupMessage)
 await evalJs("document.querySelector('.toast-update button')?.click()")
-const startupReleaseUrl = `https://github.com/xury2002/yingshicang-win/releases/tag/${startupRelease}`
+const startupReleaseUrl = `https://github.com/xury2002/baomihua-win/releases/tag/${startupRelease}`
 check('启动提示可以打开对应的发布页', await waitForExternalUrl(startupReleaseUrl), startupReleaseUrl)
 check('打开发布页后仍保留提示', await evalJs(startupToastText), startupMessage)
 await evalJs("document.querySelector('.toast-update [aria-label=\"关闭更新提示\"]')?.click()")
@@ -965,7 +965,7 @@ check('检查更新按数字比较版本并显示较新的发布版', await chec
 }, foundUpdate), foundUpdate)
 
 await evalJs(`${viewReleaseButton}?.click()`)
-const newReleaseUrl = `https://github.com/xury2002/yingshicang-win/releases/tag/v${nextVersion}`
+const newReleaseUrl = `https://github.com/xury2002/baomihua-win/releases/tag/v${nextVersion}`
 check('查看发布页通过系统浏览器打开该项目的 GitHub 发布详情',
   await waitForExternalUrl(newReleaseUrl), newReleaseUrl)
 
