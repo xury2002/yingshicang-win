@@ -571,6 +571,25 @@ export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
     delete art.hotkey.keys['Space']
   }
 
+  // 直播不需要暂停：屏蔽画面单击切换播放/暂停（及双击全屏），并禁用空格热键。
+  // Artplayer 的点击切换绑定在 video 上，在 $player 捕获阶段拦下 video 的点击即可，不影响控制按钮。
+  if (opts.live) {
+    delete art.hotkey.keys['Space']
+    const playerEl = art.template?.$player as HTMLElement | undefined
+    if (playerEl) {
+      playerEl.addEventListener(
+        'click',
+        (e) => {
+          if (e.target === art.video) {
+            e.preventDefault()
+            e.stopPropagation()
+          }
+        },
+        true
+      )
+    }
+  }
+
   const resEl = art.layers['hud-resolution'] as HTMLElement | undefined
   const speedEl = art.layers['hud-speed'] as HTMLElement | undefined
   const gestureEl = art.layers['hud-gesture'] as HTMLElement | undefined
