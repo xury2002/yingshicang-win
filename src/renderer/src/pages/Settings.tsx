@@ -10,6 +10,7 @@ import { Icon } from '@/components/icons'
 import { relativeTime } from '@/utils/format'
 import { useScrollMemory } from '@/utils/useScrollMemory'
 import { SiteManager } from '@/pages/Sites'
+import { LiveSourceManager } from '@/components/LiveSourceManager'
 
 type SettingsTab = 'sources' | 'playback' | 'general' | 'about'
 type UpdateState = AppUpdateResult | { status: 'checking' }
@@ -308,6 +309,8 @@ export function Settings(): JSX.Element {
                 </div>
               </div>
             </section>
+
+            <LiveSourceManager />
 
             <div className="settings-stack">
               <section className="setting-group">
@@ -801,7 +804,7 @@ export function Settings(): JSX.Element {
           <div className="settings-stack">
             <section className="setting-group">
               <div className="section-head">
-                <div className="section-title">关于 影音盒子</div>
+                <div className="section-title">关于 爆米花</div>
               </div>
               <div className="panel">
                 <div className="kv">

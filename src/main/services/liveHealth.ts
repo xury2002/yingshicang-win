@@ -21,7 +21,7 @@ import { readStore, writeStore } from './store'
 
 const STORE = 'live-health'
 /** 每层最多读这么多字节：master/media 播放列表与分片头都在最前面 */
-const MAX_BYTES = 4096
+const MAX_BYTES = 32768
 /** 探测通的线路 30 分钟内不重复探；不通的 3 分钟后重试（公开源恢复得很快） */
 const OK_TTL = 30 * 60 * 1000
 const FAIL_TTL = 3 * 60 * 1000
@@ -41,6 +41,7 @@ interface FetchOutcome {
   status: number
   contentType: string
   text: string
+  buf: Buffer
   finalUrl: string
   ms: number
   error?: string
@@ -70,6 +71,7 @@ async function fetchHead(
         status: res.status,
         contentType,
         text: '',
+        buf: Buffer.alloc(0),
         finalUrl: res.url || url,
         ms: Date.now() - started,
         error: `HTTP ${res.status}`,
@@ -91,6 +93,7 @@ async function fetchHead(
       status: res.status,
       contentType,
       text: decoderSafe(buf),
+      buf,
       finalUrl: res.url || url,
       ms: Date.now() - started
     }
@@ -119,6 +122,7 @@ async function fetchHead(
       status: 0,
       contentType: '',
       text: '',
+      buf: Buffer.alloc(0),
       finalUrl: url,
       ms: Date.now() - started,
       error: message,
@@ -193,10 +197,312 @@ function precheck(url: string): { reason: LiveHealthReason; error: string } | nu
   return null
 }
 
+/* ===================== 编码识别（测速结果展示 + 不可播线路过滤） ===================== */
+
+/** TS 流类型（PMT stream_type）对应的编码名称 */
+function codecFromStreamType(type: number): { kind: 'video' | 'audio'; name: string; unsupported?: boolean } | null {
+  switch (type) {
+    case 0x01:
+      return { kind: 'video', name: 'MPEG-1', unsupported: true }
+    case 0x02:
+      return { kind: 'video', name: 'MPEG-2', unsupported: true }
+    case 0x10:
+      return { kind: 'video', name: 'MPEG-4', unsupported: true }
+    case 0x1b:
+      return { kind: 'video', name: 'H.264' }
+    case 0x24:
+      return { kind: 'video', name: 'HEVC' }
+    case 0x03:
+    case 0x04:
+      return { kind: 'audio', name: 'MP2' }
+    case 0x0f:
+      return { kind: 'audio', name: 'AAC' }
+    case 0x11:
+      return { kind: 'audio', name: 'AAC-LATM' }
+    case 0x81:
+      return { kind: 'audio', name: 'AC3' }
+    case 0x87:
+      return { kind: 'audio', name: 'EAC3' }
+    default:
+      return null
+  }
+}
+
+/** 解析 HLS master 播放列表里的 CODECS 属性（avc1 / hvc1 / mp4a 等） */
+export function parseCodecString(raw: string): { videoCodec?: string; audioCodec?: string; unsupported?: boolean } {
+  const out: { videoCodec?: string; audioCodec?: string; unsupported?: boolean } = {}
+  const list = String(raw || '')
+    .split(',')
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean)
+  for (const c of list) {
+    if (/^avc1|^avc3/.test(c)) {
+      out.videoCodec = 'H.264'
+      // avc1.PPCCLL：PP=42 基线 / 4D 主体 / 58 扩展 / 64 高 / 6E 高10 / 7A 高4:2:2
+      const m = /^avc[13]\.([0-9a-f]{2})/.exec(c)
+      if (m && ['6e', '7a', 'f4'].includes(m[1])) {
+        out.videoCodec = m[1] === '6e' ? 'H.264 10-bit' : 'H.264 High 4:2:2'
+        out.unsupported = true
+      }
+    } else if (/^hvc1|^hev1/.test(c)) {
+      out.videoCodec = 'HEVC'
+    } else if (/^mp4a\.40/.test(c)) {
+      out.audioCodec = 'AAC'
+    } else if (/^mp4a\.(69|6b)/.test(c)) {
+      out.audioCodec = 'MP3'
+    } else if (/^mp4a\.(a5|a6)/.test(c)) {
+      out.audioCodec = 'AC3'
+    } else if (/^ec-3/.test(c)) {
+      out.audioCodec = 'EAC3'
+    } else if (/^ac-3/.test(c)) {
+      out.audioCodec = 'AC3'
+    } else if (/^mp2/.test(c)) {
+      out.audioCodec = 'MP2'
+    }
+  }
+  return out
+}
+
+/** 去掉 H.264 NAL 里的防竞争字节 00 00 03 → 00 00 */
+function unescapeNal(nal: Buffer): Buffer {
+  const out: number[] = []
+  for (let i = 0; i < nal.length; i++) {
+    if (i + 2 < nal.length && nal[i] === 0 && nal[i + 1] === 0 && nal[i + 2] === 3) {
+      out.push(0, 0)
+      i += 2
+    } else {
+      out.push(nal[i])
+    }
+  }
+  return Buffer.from(out)
+}
+
+class BitReader {
+  private pos = 0
+  constructor(private readonly data: Buffer) {}
+  u(n: number): number {
+    let v = 0
+    for (let i = 0; i < n; i++) {
+      const byte = this.data[this.pos >> 3] ?? 0
+      const bit = (byte >> (7 - (this.pos & 7))) & 1
+      v = (v << 1) | bit
+      this.pos++
+    }
+    return v >>> 0
+  }
+  ue(): number {
+    let zeros = 0
+    while (this.pos < this.data.length * 8 && this.u(1) === 0) {
+      zeros++
+      if (zeros > 31) return 0
+    }
+    if (!zeros) return 0
+    return (1 << zeros) - 1 + this.u(zeros)
+  }
+  se(): number {
+    const v = this.ue()
+    return v & 1 ? (v + 1) >> 1 : -(v >> 1)
+  }
+}
+
+/** 解析 H.264 SPS，返回分辨率与 profile_idc */
+function parseH264Sps(nal: Buffer): { width: number; height: number; profile: number } | null {
+  try {
+    // nal 含 1 字节 NAL 头（0x67），RBSP 从下一字节开始
+    const rbsp = unescapeNal(nal.subarray(1))
+    const r = new BitReader(rbsp)
+    const profile = r.u(8)
+    r.u(8) // constraint flags
+    r.u(8) // level_idc
+    r.ue() // seq_parameter_set_id
+    let chromaFormat = 1
+    if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].includes(profile)) {
+      chromaFormat = r.ue()
+      if (chromaFormat === 3) r.u(1)
+      r.ue() // bit_depth_luma_minus8
+      r.ue() // bit_depth_chroma_minus8
+      r.u(1) // qpprime_y_zero_transform_bypass_flag
+      if (r.u(1)) {
+        const count = chromaFormat !== 3 ? 8 : 12
+        for (let i = 0; i < count; i++) {
+          if (!r.u(1)) continue
+          const size = i < 6 ? 16 : 64
+          let last = 8
+          let next = 8
+          for (let j = 0; j < size; j++) {
+            if (next !== 0) next = (last + r.se() + 256) % 256
+            last = next === 0 ? last : next
+          }
+        }
+      }
+    }
+    r.ue() // log2_max_frame_num_minus4
+    const pocType = r.ue()
+    if (pocType === 0) {
+      r.ue()
+    } else if (pocType === 1) {
+      r.u(1)
+      r.se()
+      r.se()
+      const numRef = r.ue()
+      for (let i = 0; i < numRef; i++) r.se()
+    }
+    r.ue() // max_num_ref_frames
+    r.u(1) // gaps_in_frame_num_value_allowed_flag
+    const widthMbs = r.ue() + 1
+    const heightMapUnits = r.ue() + 1
+    const frameMbsOnly = r.u(1)
+    if (!frameMbsOnly) r.u(1)
+    r.u(1) // direct_8x8_inference_flag
+    let cropL = 0
+    let cropR = 0
+    let cropT = 0
+    let cropB = 0
+    if (r.u(1)) {
+      cropL = r.ue()
+      cropR = r.ue()
+      cropT = r.ue()
+      cropB = r.ue()
+    }
+    const cropUnitX = chromaFormat === 0 ? 1 : chromaFormat === 3 ? 1 : 2
+    const cropUnitY = (chromaFormat === 0 ? 1 : chromaFormat === 1 ? 2 : 1) * (2 - frameMbsOnly)
+    const width = widthMbs * 16 - (cropL + cropR) * cropUnitX
+    const height = (2 - frameMbsOnly) * heightMapUnits * 16 - (cropT + cropB) * cropUnitY
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return null
+    return { width, height, profile }
+  } catch {
+    return null
+  }
+}
+
+/** 从 TS 分片头部解析视频/音频编码与分辨率（PAT → PMT → H.264 SPS） */
+export function parseTsCodecs(buf: Buffer): {
+  videoCodec?: string
+  audioCodec?: string
+  width?: number
+  height?: number
+  unsupported?: boolean
+} {
+  const info: { videoCodec?: string; audioCodec?: string; width?: number; height?: number; unsupported?: boolean } = {}
+  if (buf.length < 188 * 2) return info
+  let start = -1
+  for (let i = 0; i < Math.min(188, buf.length); i++) {
+    if (buf[i] === 0x47) {
+      start = i
+      break
+    }
+  }
+  if (start < 0) return info
+  const pmtPids = new Set<number>()
+  const streams: Array<{ pid: number; type: number }> = []
+  const videoChunks: Buffer[] = []
+  for (let off = start; off + 188 <= buf.length; off += 188) {
+    if (buf[off] !== 0x47) continue
+    const pusi = (buf[off + 1] & 0x40) !== 0
+    const pid = ((buf[off + 1] & 0x1f) << 8) | buf[off + 2]
+    const afc = (buf[off + 3] >> 4) & 0x3
+    if (!(afc & 1)) continue
+    let p = off + 4
+    if (afc & 2) p += 1 + buf[p]
+    if (p >= off + 188) continue
+    if (pid === 0 && pusi) {
+      // PAT：跳过 pointer_field 后解析 program → PMT PID
+      p += 1 + buf[p]
+      const sectionLen = ((buf[p + 1] & 0x0f) << 8) | buf[p + 2]
+      const end = Math.min(off + 188, p + 3 + sectionLen - 4)
+      let q = p + 8
+      while (q + 4 <= end) {
+        const prog = (buf[q] << 8) | buf[q + 1]
+        const mapPid = ((buf[q + 2] & 0x1f) << 8) | buf[q + 3]
+        if (prog !== 0) pmtPids.add(mapPid)
+        q += 4
+      }
+    } else if (pusi && pmtPids.has(pid) && !streams.length) {
+      // PMT：解析每个 elementary stream 的 stream_type
+      p += 1 + buf[p]
+      const sectionLen = ((buf[p + 1] & 0x0f) << 8) | buf[p + 2]
+      const infoLen = ((buf[p + 10] & 0x0f) << 8) | buf[p + 11]
+      let q = p + 12 + infoLen
+      const end = Math.min(off + 188, p + 3 + sectionLen - 4)
+      while (q + 5 <= end) {
+        const st = buf[q]
+        const epid = ((buf[q + 1] & 0x1f) << 8) | buf[q + 2]
+        const esLen = ((buf[q + 3] & 0x0f) << 8) | buf[q + 4]
+        streams.push({ pid: epid, type: st })
+        q += 5 + esLen
+      }
+    }
+  }
+  let videoPid = -1
+  for (const st of streams) {
+    const c = codecFromStreamType(st.type)
+    if (!c) continue
+    if (c.kind === 'video' && !info.videoCodec) {
+      info.videoCodec = c.name
+      videoPid = st.pid
+      if (c.unsupported) info.unsupported = true
+    } else if (c.kind === 'audio' && !info.audioCodec) {
+      info.audioCodec = c.name
+    }
+  }
+  // H.264：收集视频 PES 负载，找 SPS（NAL type 7）解析分辨率与 profile
+  if (info.videoCodec === 'H.264' && videoPid >= 0) {
+    for (let off = start; off + 188 <= buf.length; off += 188) {
+      if (buf[off] !== 0x47) continue
+      const pid = ((buf[off + 1] & 0x1f) << 8) | buf[off + 2]
+      if (pid !== videoPid) continue
+      const afc = (buf[off + 3] >> 4) & 0x3
+      if (!(afc & 1)) continue
+      let p = off + 4
+      if (afc & 2) p += 1 + buf[p]
+      if (p < off + 188) videoChunks.push(buf.subarray(p, off + 188))
+    }
+    if (videoChunks.length) {
+      const data = Buffer.concat(videoChunks)
+      for (let i = 0; i + 4 < data.length; i++) {
+        const sc3 = data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1
+        const sc4 = data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 0 && data[i + 3] === 1
+        if (!sc3 && !sc4) continue
+        const nalStart = i + (sc4 ? 4 : 3)
+        const header = data[nalStart]
+        if ((header & 0x1f) !== 7) {
+          if (sc4) i += 3
+          continue
+        }
+        let nalEnd = data.length
+        for (let j = nalStart + 1; j + 2 < data.length; j++) {
+          if (data[j] === 0 && data[j + 1] === 0 && (data[j + 2] === 1 || (j + 3 < data.length && data[j + 2] === 0 && data[j + 3] === 1))) {
+            nalEnd = j
+            break
+          }
+        }
+        const sps = parseH264Sps(data.subarray(nalStart, nalEnd))
+        if (sps) {
+          info.width = sps.width
+          info.height = sps.height
+          if (sps.profile === 110 || sps.profile === 244) {
+            info.videoCodec = sps.profile === 110 ? 'H.264 10-bit' : 'H.264 High 4:2:2'
+            info.unsupported = true
+          } else if (sps.profile === 122) {
+            info.videoCodec = 'H.264 High 4:2:2'
+            info.unsupported = true
+          }
+        }
+        break
+      }
+    }
+  }
+  return info
+}
+
 interface ProbeOutcome {
   ok: boolean
   ms: number
+  width?: number
   height?: number
+  videoCodec?: string
+  audioCodec?: string
+  unsupported?: boolean
   bandwidth?: number
   error?: string
   reason?: LiveHealthReason
@@ -226,10 +532,13 @@ async function probeOne(url: string, timeout: number, header: Record<string, str
   }
 
   const bands = [...l1.text.matchAll(/BANDWIDTH=(\d+)/gi)].map((m) => Number(m[1]))
-  const heights = [...l1.text.matchAll(/RESOLUTION=\d+x(\d+)/gi)].map((m) => Number(m[1]))
+  const resList = [...l1.text.matchAll(/RESOLUTION=(\d+)x(\d+)/gi)].map((m) => ({ w: Number(m[1]), h: Number(m[2]) }))
+  const bestRes = resList.sort((a, b) => b.w * b.h - a.w * a.h)[0]
+  const playlistCodecs = parseCodecString(/CODECS="([^"]+)"/i.exec(l1.text)?.[1] || '')
   const quality = {
     bandwidth: bands.length ? Math.max(...bands) : undefined,
-    height: heights.length ? Math.max(...heights) : undefined
+    ...(bestRes ? { width: bestRes.w, height: bestRes.h } : {}),
+    ...playlistCodecs
   }
 
   const entry = firstEntry(l1.text, l1.finalUrl)
@@ -251,7 +560,8 @@ async function probeOne(url: string, timeout: number, header: Record<string, str
   if (!entry.master) {
     // L2 就是分片本身
     if (looksLikeSegment(l2)) {
-      return { ok: true, ms: elapsed(), level: 3, contentType: l2.contentType.split(';')[0], ...quality }
+      const ts = parseTsCodecs(l2.buf)
+      return { ok: true, ms: elapsed(), level: 3, contentType: l2.contentType.split(';')[0], ...quality, ...ts }
     }
     return {
       ok: false,
@@ -272,7 +582,8 @@ async function probeOne(url: string, timeout: number, header: Record<string, str
 
   const l3 = await fetchHead(entry2.url, timeout * 1000, header)
   if (looksLikeSegment(l3)) {
-    return { ok: true, ms: elapsed(), level: 3, contentType: l3.contentType.split(';')[0], ...quality }
+    const ts = parseTsCodecs(l3.buf)
+    return { ok: true, ms: elapsed(), level: 3, contentType: l3.contentType.split(';')[0], ...quality, ...ts }
   }
   return {
     ok: false,
@@ -307,6 +618,23 @@ export async function getHealth(): Promise<HealthMap> {
 export async function clearHealth(): Promise<HealthMap> {
   writeStore<HealthMap>(STORE, {})
   return {}
+}
+
+/** 播放失败（video error / 看门狗超时）时把线路标记为不可用，避免反复切回死线路 */
+export async function markDead(url: string): Promise<HealthMap> {
+  const store = await getHealth()
+  const key = String(url || '').trim()
+  if (!key || !isHttpUrl(key)) return store
+  const prev = store[key]
+  store[key] = {
+    ...(prev || { ms: 999999 }),
+    ok: false,
+    at: Date.now(),
+    error: prev?.error || '播放失败',
+    reason: prev?.reason || 'network'
+  }
+  writeStore(STORE, store)
+  return store
 }
 
 /**
@@ -348,7 +676,11 @@ export async function probeLines(
         ms: o.ms,
         at: Date.now(),
         level: o.level,
+        ...(o.width ? { width: o.width } : {}),
         ...(o.height ? { height: o.height } : {}),
+        ...(o.videoCodec ? { videoCodec: o.videoCodec } : {}),
+        ...(o.audioCodec ? { audioCodec: o.audioCodec } : {}),
+        ...(o.unsupported ? { unsupported: true } : {}),
         ...(o.bandwidth ? { bandwidth: o.bandwidth } : {}),
         ...(o.contentType ? { contentType: o.contentType } : {}),
         ...(o.error ? { error: o.error } : {}),

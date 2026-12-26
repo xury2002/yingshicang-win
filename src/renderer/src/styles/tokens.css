@@ -30,11 +30,11 @@
   --text-3: #86868b;
   --text-4: #6e6e73;
 
-  /* 强调色：Apple 系统蓝（设置里可改，JS 注入到 --accent） */
-  --accent: #0a84ff;
-  --accent-hover: #409cff;
-  --accent-soft: rgba(10, 132, 255, 0.16);
-  --accent-border: rgba(10, 132, 255, 0.42);
+  /* 强调色：爆米花橙红（与图标配套；设置里可改，JS 注入到 --accent） */
+  --accent: #ff6a1a;
+  --accent-hover: #ff8440;
+  --accent-soft: rgba(255, 106, 26, 0.18);
+  --accent-border: rgba(255, 106, 26, 0.45);
 
   /* 语义色：Apple 系统色 */
   --success: #30d158;
@@ -86,14 +86,14 @@
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-highlight: rgba(255, 255, 255, 0.06);
 
-  /* 影音盒子专用（沿用变量接口，苹果化取值） */
+  /* 爆米花专用（沿用变量接口，苹果化取值） */
   --ysc-blue: var(--accent);
   --ysc-panel: var(--glass-bg-strong);
   --ysc-panel-solid: #1e1e21;
   --ysc-tile: rgba(44, 44, 50, 0.56);
   --ysc-tile-hover: rgba(58, 58, 66, 0.72);
   --ysc-tile-border: rgba(255, 255, 255, 0.09);
-  --ysc-glow: rgba(10, 132, 255, 0.4);
+  --ysc-glow: rgba(255, 106, 26, 0.42);
 
   /* 动效：Apple spring-like 缓动，柔顺而有质感 */
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -142,10 +142,10 @@
   --text-3: #86868b;
   --text-4: #a1a1a6;
 
-  --accent: #007aff;
-  --accent-hover: #0071e3;
-  --accent-soft: rgba(0, 122, 255, 0.1);
-  --accent-border: rgba(0, 122, 255, 0.32);
+  --accent: #f25a12;
+  --accent-hover: #d94b08;
+  --accent-soft: rgba(242, 90, 18, 0.12);
+  --accent-border: rgba(242, 90, 18, 0.36);
 
   --success: #34c759;
   --success-soft: #e8f9ed;
@@ -171,5 +171,5 @@
   --ysc-tile: rgba(255, 255, 255, 0.66);
   --ysc-tile-hover: rgba(255, 255, 255, 0.92);
   --ysc-tile-border: rgba(0, 0, 0, 0.07);
-  --ysc-glow: rgba(0, 122, 255, 0.24);
+  --ysc-glow: rgba(242, 90, 18, 0.24);
 }

@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell } from 'electron'
 import type { ThemeMode } from '@shared/types'
-import { copyFileSync, existsSync, mkdirSync, promises as fsp } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, promises as fsp } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { IPC } from '@shared/ipc'
 import type {
@@ -21,6 +21,8 @@ import {
   searchDanmaku,
   testDanmakuSource
 } from './services/danmaku'
+import { fetchSubtitle, searchSubtitles } from './services/subtitles'
+import { getEpgDay, getEpgNow } from './services/epg'
 import { browseCategory, clearCategoryCache, listCategories } from './services/category'
 import { clearHomeCache, listHomeSections } from './services/home'
 import { clearLiveCache, loadLive, setFavoriteProvider, setSubscriptionProvider } from './services/live'
@@ -61,7 +63,7 @@ import {
   subscriptionSnapshot,
   updateSubscription
 } from './services/liveSubscriptions'
-import { clearHealth, getHealth, probeLines } from './services/liveHealth'
+import { clearHealth, getHealth, markDead, probeLines } from './services/liveHealth'
 import { headersFor, resolveRoomUrl } from './services/streamResolve'
 import {
   clearFavorites,
@@ -136,18 +138,56 @@ import { checkForUpdate } from './services/updates'
 // 必须在 app ready 之前调用，否则 Chromium 已经把缓存写进默认的 userData 了。
 const DATA_DIR = join(app.isPackaged ? dirname(app.getPath('exe')) : app.getAppPath(), 'data')
 
-/** 把老版本留在默认 userData 里的 store 文件搬过来，避免升级后配置丢失 */
+/**
+ * 把老版本的数据搬到当前 data 目录，避免升级或改名后配置丢失。
+ * 候选位置：默认 userData（旧版遗留）、安装目录上级的旧 data（影音盒子 → 爆米花 改名后
+ * 新版本装在子目录时，旧数据仍留在上级目录）、以及上级目录的「影音盒子/data」。
+ */
 function migrateLegacyData(legacy: string): void {
-  if (legacy === DATA_DIR) return
-  for (const name of ['settings', 'sources', 'sites', 'netdisk']) {
-    const from = join(legacy, `${name}.json`)
-    const to = join(DATA_DIR, `${name}.json`)
-    if (existsSync(to) || !existsSync(from)) continue
-    try {
-      copyFileSync(from, to)
-    } catch {
-      // 搬不动就算了，用默认值重建
+  // 当前 data 已有配置数据就不再覆盖
+  if (existsSync(join(DATA_DIR, 'sources.json')) || existsSync(join(DATA_DIR, 'settings.json'))) return
+  const candidates: string[] = []
+  if (legacy && legacy !== DATA_DIR) candidates.push(legacy)
+  if (app.isPackaged) {
+    const parentDir = dirname(dirname(DATA_DIR))
+    candidates.push(join(parentDir, 'data'), join(parentDir, '影音盒子', 'data'))
+  }
+  const files = [
+    'settings.json',
+    'sources.json',
+    'sites.json',
+    'netdisk.json',
+    'favorites.json',
+    'history.json',
+    'live-subscriptions.json',
+    'live-favorites.json',
+    'live-subscription-cache.json',
+    'live-health.json',
+    'site-favorites.json',
+    'shared-sites.json'
+  ]
+  for (const dir of candidates) {
+    if (!dir || dir === DATA_DIR) continue
+    let copied = false
+    for (const name of files) {
+      const from = join(dir, name)
+      const to = join(DATA_DIR, name)
+      if (existsSync(to) || !existsSync(from)) continue
+      try {
+        copyFileSync(from, to)
+        copied = true
+      } catch {
+        // 单个文件搬不动就跳过，用默认值重建
+      }
     }
+    try {
+      const spidersFrom = join(dir, 'spiders')
+      const spidersTo = join(DATA_DIR, 'spiders')
+      if (existsSync(spidersFrom) && !existsSync(spidersTo)) cpSync(spidersFrom, spidersTo, { recursive: true })
+    } catch {
+      /* ignore */
+    }
+    if (copied) break
   }
 }
 
@@ -243,7 +283,7 @@ async function createWindow(): Promise<void> {
     minHeight: 700,
     show: false,
     // 任务栏悬停与窗口标题统一显示产品名
-    title: '影音盒子',
+    title: '爆米花',
     // 根据当前主题设置启动底色，避免瞬间白屏/黑屏闪烁
     backgroundColor: windowBgColor(),
     autoHideMenuBar: true,
@@ -443,7 +483,7 @@ function registerIpc(): void {
     if (!count) throw new Error('当前没有可导出的已启用来源')
     const result = await dialog.showSaveDialog(mainWindow, {
       title: '导出视频源',
-      defaultPath: '影音盒子-整理后的视频源.json',
+      defaultPath: '爆米花-整理后的视频源.json',
       filters: [{ name: 'JSON 配置', extensions: ['json'] }]
     })
     if (result.canceled || !result.filePath) return { canceled: true, count: 0 }
@@ -541,6 +581,7 @@ function registerIpc(): void {
     probeLines(Array.isArray(urls) ? urls : [], options ?? {})
   )
   ipcMain.handle(IPC.liveClearHealth, () => clearHealth())
+  ipcMain.handle(IPC.liveReportDead, (_e, url: string) => markDead(String(url ?? '')))
 
   ipcMain.handle(IPC.libraryGet, () => getLibrary())
   ipcMain.handle(IPC.libraryToggleFavorite, (_e, input: Omit<FavoriteItem, 'addedAt'>) =>
@@ -640,6 +681,10 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.spiderReloadJs, () => reloadJsSpiders())
 
+  ipcMain.handle(IPC.epgNow, (_e, channelName: string, epgUrls: string[]) => getEpgNow(String(channelName ?? ''), Array.isArray(epgUrls) ? epgUrls.map(String) : []))
+  ipcMain.handle(IPC.epgDay, (_e, channelName: string, epgUrls: string[]) => getEpgDay(String(channelName ?? ''), Array.isArray(epgUrls) ? epgUrls.map(String) : []))
+  ipcMain.handle(IPC.subtitleSearch, (_e, keyword: string) => searchSubtitles(String(keyword ?? '')))
+  ipcMain.handle(IPC.subtitleFetch, (_e, id: string) => fetchSubtitle(String(id ?? '')))
   ipcMain.handle(IPC.danmakuMatch, (_e, input) => matchAndLoadDanmaku(input ?? {}))
   ipcMain.handle(IPC.danmakuSearch, (_e, keyword: string) => searchDanmaku(String(keyword ?? '')))
   ipcMain.handle(IPC.danmakuLoad, (_e, input) => loadDanmakuEpisode(input))

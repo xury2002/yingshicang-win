@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { LiveSourceStat, LiveSubscription } from '@shared/types'
 import { isHttpUrl } from '@shared/liveUrl'
 import { decodeResponse, request } from './http'
-import { parseLiveContent } from './live'
+import { extractM3uEpgUrls, parseLiveContent } from './live'
 import type { SubscriptionSnapshot } from './live'
 import { readStore, writeStore } from './store'
 
@@ -22,7 +22,7 @@ const MAX_BYTES = 20 * 1024 * 1024
 /** 定时轮询间隔：每分钟检查一次「谁到点了」 */
 const TICK_MS = 60 * 1000
 
-type ChannelCache = Record<string, { at: number; channels: Array<{ name: string; url: string; group: string; logo?: string }> }>
+type ChannelCache = Record<string, { at: number; epg?: string; channels: Array<{ name: string; url: string; group: string; logo?: string }> }>
 
 /** 正在刷新中的订阅 id，避免定时器与手动刷新撞车 */
 const inflight = new Set<string>()
@@ -111,6 +111,7 @@ export async function refreshSubscription(id: string): Promise<LiveSubscription 
   try {
     const text = await fetchSubscriptionText(sub.url)
     const channels = parseLiveContent(text)
+    const epg = extractM3uEpgUrls(text)[0]
     if (!channels.length) throw new Error('没有解析出任何频道，请确认地址是 m3u / txt 且内容非空')
 
     // 刷新过程中若用户停用、删除或改了地址，丢弃旧请求结果，避免回写过期频道
@@ -121,6 +122,7 @@ export async function refreshSubscription(id: string): Promise<LiveSubscription 
     const cache = await readCache()
     cache[id] = {
       at: now,
+      ...(epg ? { epg } : {}),
       channels: channels.map((c) => ({ name: c.name, url: c.url, group: c.group, ...(c.logo ? { logo: c.logo } : {}) }))
     }
     writeStore(CACHE_KEY, cache)
@@ -294,6 +296,7 @@ export async function subscriptionSnapshot(): Promise<SubscriptionSnapshot> {
   const cache = await readCache()
   const channels: SubscriptionSnapshot['channels'] = []
   const sources: LiveSourceStat[] = []
+  const epgUrls: string[] = []
 
   for (const sub of subs) {
     if (!sub.enabled) continue
@@ -314,6 +317,7 @@ export async function subscriptionSnapshot(): Promise<SubscriptionSnapshot> {
       continue
     }
     for (const ch of hit.channels) channels.push({ ...ch, source: sub.name, sourceId })
+    if (hit.epg && !epgUrls.includes(hit.epg)) epgUrls.push(hit.epg)
     sources.push({
       id: sourceId,
       name: sub.name,
@@ -323,7 +327,7 @@ export async function subscriptionSnapshot(): Promise<SubscriptionSnapshot> {
       subscriptionId: sub.id
     })
   }
-  return { channels, sources }
+  return { channels, sources, epgUrls }
 }
 
 /** 主进程启动时调用：立即后台刷新一次，之后每分钟检查到期订阅 */

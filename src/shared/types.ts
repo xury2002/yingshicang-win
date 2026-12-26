@@ -21,6 +21,31 @@ export interface SubtitleTrack {
   format?: 'srt' | 'ass' | 'vtt'
 }
 
+/** 在线搜索到的字幕候选项（按片名匹配） */
+export interface SubtitleCandidate {
+  id: string
+  title: string
+  format?: string
+  language?: string
+  source: string
+  downloads?: number
+}
+
+export interface SubtitleSearchResult {
+  ok: boolean
+  query: string
+  items: SubtitleCandidate[]
+  error?: string
+}
+
+export interface SubtitleFetchResult {
+  ok: boolean
+  name?: string
+  format?: 'srt' | 'ass' | 'vtt'
+  content?: string
+  error?: string
+}
+
 export interface Site {
   key: string
   name: string
@@ -121,6 +146,12 @@ export interface MediaProbe {
   audio: Array<{
     codec: string
     channels?: number
+    language?: string
+    title?: string
+  }>
+  /** 内嵌字幕轨（Matroska subtitle track），用于判断原片是否自带字幕 */
+  subtitles?: Array<{
+    codec?: string
     language?: string
     title?: string
   }>
@@ -376,6 +407,39 @@ export interface LiveResult {
   sourceSnapshots?: LiveSourceSnapshot[]
   /** 当前已删除（手动或失败自动清理）的配置源直播源 URL 列表 */
   removedSourceUrls?: string[]
+  /** 直播源 M3U 头 / 配置源 lives 声明的 EPG（XMLTV）地址 */
+  epgUrls?: string[]
+}
+
+/** EPG 单个节目 */
+export interface EpgProgram {
+  title: string
+  /** 开始时间（毫秒时间戳） */
+  start: number
+  /** 结束时间（毫秒时间戳） */
+  end: number
+  desc?: string
+}
+
+export interface EpgNowResult {
+  ok: boolean
+  channel?: string
+  current?: EpgProgram
+  next?: EpgProgram
+  error?: string
+}
+
+/** 某频道当天的完整节目表 */
+export interface EpgDayResult {
+  ok: boolean
+  channel?: string
+  /** 当天 00:00 ~ 24:00 的节目，按开始时间升序 */
+  programs: EpgProgram[]
+  /** 当前正在播放的节目下标（没有则为 -1） */
+  currentIndex: number
+  /** 服务端当前时间（毫秒），用于计算进度 */
+  now: number
+  error?: string
 }
 
 /** 用户对直播源的自定义名称与备注，按源稳定 id 索引 */
@@ -514,6 +578,14 @@ export interface LiveHealth {
   at: number
   /** master 播放列表里最高一档的分辨率高度，用来挑高画质的那条 */
   height?: number
+  /** 分辨率宽度（master 的 RESOLUTION 或 TS 内 H.264 SPS 解析） */
+  width?: number
+  /** 视频编码（H.264 / HEVC / MPEG-2 等，来自播放列表 CODECS 或 TS PMT/SPS） */
+  videoCodec?: string
+  /** 音频编码（AAC / MP2 / AC3 等） */
+  audioCodec?: string
+  /** 浏览器播放器无法解码（如 HEVC / MPEG-2 / H.264 10-bit） */
+  unsupported?: boolean
   /** master 播放列表里最高一档的码率 */
   bandwidth?: number
   /** 失败原因，例如 `HTTP 404` / `超时（6s）` */

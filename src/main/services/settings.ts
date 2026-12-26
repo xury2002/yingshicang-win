@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   timeout: 20,
   userAgent: DEFAULT_UA,
   theme: 'system',
-  accent: '#2563EB',
+  accent: '#FF6A1A',
   density: 'compact',
   sidebarCollapsed: false,
   homeSites: [],
@@ -45,11 +45,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateRepo: DEFAULT_UPDATE_REPO
 }
 
+/** 旧版默认蓝色强调色：未自定义过的老用户统一迁移到爆米花橙红 */
+const LEGACY_BLUE_ACCENTS = new Set(['#2563eb', '#0a84ff', '#007aff'])
+
 export async function getSettings(): Promise<AppSettings> {
   const stored = await readStore<Partial<AppSettings>>(NAME, {})
+  const storedAccent = typeof stored.accent === 'string' ? stored.accent.trim() : ''
+  const accent = storedAccent && !LEGACY_BLUE_ACCENTS.has(storedAccent.toLowerCase()) ? storedAccent : DEFAULT_SETTINGS.accent
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    accent,
     homeSites: Array.isArray(stored.homeSites) ? stored.homeSites.filter((x) => typeof x === 'string' && x) : [],
     homeSiteOrder: Array.isArray(stored.homeSiteOrder)
       ? [...new Set(stored.homeSiteOrder.filter((x) => typeof x === 'string' && x))]

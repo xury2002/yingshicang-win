@@ -80,6 +80,7 @@ export const IPC = {
   /** 体检一批线路（点开频道时懒体检 / 切分组时预热） */
   liveProbe: 'live:probe',
   liveClearHealth: 'live:clear-health',
+  liveReportDead: 'live:report-dead',
 
   libraryGet: 'library:get',
   libraryToggleFavorite: 'library:toggle-favorite',
@@ -117,6 +118,10 @@ export const IPC = {
 
   spiderReloadJs: 'spider:reload-js',
 
+  epgNow: 'epg:now',
+  epgDay: 'epg:day',
+  subtitleSearch: 'subtitle:search',
+  subtitleFetch: 'subtitle:fetch',
   danmakuMatch: 'danmaku:match',
   danmakuSearch: 'danmaku:search',
   danmakuLoad: 'danmaku:load',

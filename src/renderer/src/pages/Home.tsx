@@ -385,7 +385,7 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
       // 兼容正在运行的旧版 preload：若新 IPC API 尚未加载，用浏览器下载保存同一份顺序配置。
       const payload = {
         format: 'tvbox-desktop/1',
-        name: '影音盒子来源配置',
+        name: '爆米花来源配置',
         notice: '已按首页来源列表顺序导出。',
         sites: orderedHomeSupportedSites.map((site, order) => ({
           key: site.key,
@@ -411,7 +411,7 @@ export function Home({ autoOpenPicker = false, onPickerAutoOpened }: HomeProps =
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = '影音盒子-整理后的视频源.json'
+      link.download = '爆米花-整理后的视频源.json'
       document.body.appendChild(link)
       link.click()
       link.remove()

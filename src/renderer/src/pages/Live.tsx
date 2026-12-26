@@ -1,4 +1,4 @@
-import type { LiveChannelEntry, LiveFavorite, LiveHealth, LiveSubscription } from '@shared/types'
+import type { EpgProgram, LiveChannelEntry, LiveFavorite, LiveHealth, LiveSubscription } from '@shared/types'
 import { isHttpUrl, isRoomUrl, roomPlatform } from '@shared/liveUrl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
@@ -16,6 +16,24 @@ const savedLiveUi = {
   source: 'all',
   managerCollapsed: false,
   showSourceSearch: false
+}
+
+/** 直播源分组筛选：默认只看默认分组，可切换其他分组或全部 */
+const LIVE_GROUP_FILTER_KEY = 'ysc-live-group-filter'
+const LIVE_GROUP_DEFAULT = '__mohe__'
+
+function readLiveGroupFilter(): string {
+  try {
+    const v = localStorage.getItem(LIVE_GROUP_FILTER_KEY)
+    return v === null ? LIVE_GROUP_DEFAULT : v
+  } catch {
+    return LIVE_GROUP_DEFAULT
+  }
+}
+
+/** 去掉分组名前面的国旗等装饰字符，用于按钮与菜单展示 */
+function cleanGroupLabel(name: string): string {
+  return name.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '').trim() || name
 }
 
 interface LiveSourceRow {
@@ -37,6 +55,74 @@ type HealthMap = Record<string, LiveHealth>
 /** 连接测试 / 播放起播超时（秒）：10 秒连不上就自动切下一条最快线路 */
 const CONNECT_TIMEOUT = 10
 
+/** 「仅显示可用频道」开关（隐藏所有线路都不可用的频道） */
+const ONLY_PLAYABLE_KEY = 'ysc-live-only-playable'
+function readOnlyPlayable(): boolean {
+  try {
+    return localStorage.getItem(ONLY_PLAYABLE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+/** 收藏的直播频道（置顶显示），按频道名保存 */
+const FAV_CHANNELS_KEY = 'ysc-live-fav-channels-v1'
+function loadFavChannels(): string[] {
+  try {
+    const raw = localStorage.getItem(FAV_CHANNELS_KEY)
+    const arr = raw ? (JSON.parse(raw) as unknown) : []
+    return Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** 浏览器是否支持 HEVC 视频（Windows 硬件解码可用时 Chromium 才会返回 true） */
+let hevcSupportCache: boolean | null = null
+function canPlayHevc(): boolean {
+  if (hevcSupportCache !== null) return hevcSupportCache
+  try {
+    const probe = document.createElement('video')
+    hevcSupportCache = Boolean(
+      probe.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"') ||
+        (typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"'))
+    )
+  } catch {
+    hevcSupportCache = false
+  }
+  return hevcSupportCache
+}
+
+/** 线路的视频编码是否浏览器无法解码（HEVC / MPEG-2 / H.264 10-bit 等） */
+function lineUnsupported(h?: LiveHealth): boolean {
+  if (!h) return false
+  if (h.unsupported) return true
+  if (h.videoCodec === 'HEVC') return !canPlayHevc()
+  return false
+}
+
+/** 线路测速结果摘要：分辨率 · 视频编码（可选音频编码） */
+function lineTechText(h?: LiveHealth): string {
+  if (!h) return ''
+  const parts: string[] = []
+  if (h.width && h.height) parts.push(`${h.width}×${h.height}`)
+  else if (h.height) parts.push(`${h.height}P`)
+  if (h.videoCodec) parts.push(h.videoCodec)
+  if (h.audioCodec) parts.push(h.audioCodec)
+  return parts.join(' · ')
+}
+
+/** 线路完整摘要：分辨率 · 编码 · 延迟 / 失败原因 */
+function lineDetailText(h?: LiveHealth): string {
+  if (!h) return '未测速'
+  if (h.ok) {
+    const tech = lineTechText(h)
+    return `${tech ? `${tech} · ` : ''}${h.ms}ms`
+  }
+  if (lineUnsupported(h)) return `${lineTechText(h) || '编码不支持'} · 浏览器不支持`
+  return h.error || '不可用'
+}
+
 type LiveCategory = 'all' | 'cctv' | 'satellite' | 'other'
 
 /** 把频道按央视 / 地方卫视归类（优先看频道名，再看原始分组名） */
@@ -53,24 +139,147 @@ function bestLatency(channel: LiveChannelEntry, table: HealthMap): number | unde
   for (const u of channel.urls) {
     if (!isHttpUrl(u.url)) continue
     const h = table[u.url]
-    if (h?.ok && (best === undefined || h.ms < best)) best = h.ms
+    if (h?.ok && !lineUnsupported(h) && (best === undefined || h.ms < best)) best = h.ms
   }
   return best
 }
 
+/** 常见地方卫视的电视台顺序（未列出的卫视按名称自然排序排在后面） */
+const SATELLITE_ORDER = [
+  '湖南卫视',
+  '浙江卫视',
+  '江苏卫视',
+  '东方卫视',
+  '北京卫视',
+  '安徽卫视',
+  '山东卫视',
+  '广东卫视',
+  '深圳卫视',
+  '四川卫视',
+  '湖北卫视',
+  '天津卫视',
+  '河北卫视',
+  '河南卫视',
+  '黑龙江卫视',
+  '吉林卫视',
+  '辽宁卫视',
+  '江西卫视',
+  '东南卫视',
+  '福建卫视',
+  '广西卫视',
+  '云南卫视',
+  '贵州卫视',
+  '重庆卫视',
+  '陕西卫视',
+  '甘肃卫视',
+  '青海卫视',
+  '宁夏卫视',
+  '新疆卫视',
+  '西藏卫视',
+  '内蒙古卫视',
+  '海南卫视',
+  '旅游卫视',
+  '山西卫视',
+  '厦门卫视',
+  '延边卫视',
+  '兵团卫视',
+  '三沙卫视',
+  '农林卫视'
+]
+const SATELLITE_RANK = new Map(SATELLITE_ORDER.map((name, i) => [name, i]))
+
+/** 把频道名映射成「电视台顺序」排序键：央视（CCTV-1、2…5+…17、4K/8K）→ 地方卫视 → 其他 */
+function tvOrderKey(name: string): { bucket: number; index: number } {
+  const raw = String(name || '').trim()
+  const cctv4k = /CCTV[\s-]*(4K|8K)/i.exec(raw)
+  if (cctv4k) return { bucket: 0, index: 1000 + (/8K/i.test(cctv4k[1]) ? 1 : 0) }
+  const cctv = /CCTV[\s-]*(\d+)\s*(\+)?/i.exec(raw)
+  if (cctv) return { bucket: 0, index: Number(cctv[1]) * 2 + (cctv[2] ? 1 : 0) }
+  if (/央视|中央/.test(raw)) return { bucket: 0, index: 900 }
+  const exact = SATELLITE_RANK.get(raw)
+  if (exact !== undefined) return { bucket: 1, index: exact }
+  if (/卫视|卫星/.test(raw)) {
+    const prefix = SATELLITE_ORDER.findIndex((n) => raw.startsWith(n.replace(/卫视$/, '')))
+    return { bucket: 1, index: prefix >= 0 ? prefix : 500 }
+  }
+  return { bucket: 2, index: 0 }
+}
+
+/** 频道按电视台顺序排列：央视 → 地方卫视 → 其他，同台按名称自然排序 */
+function compareTvOrder(a: string, b: string): number {
+  const ka = tvOrderKey(a)
+  const kb = tvOrderKey(b)
+  if (ka.bucket !== kb.bucket) return ka.bucket - kb.bucket
+  if (ka.index !== kb.index) return ka.index - kb.index
+  return a.localeCompare(b, 'zh-CN', { numeric: true })
+}
+
+/** 记录每个频道最后成功播放的线路，下次选台优先使用（跨重启保留） */
+const LAST_LINE_KEY = 'ysc-live-last-line-v1'
+let lastLineCache: Record<string, string> | null = null
+function loadLastLines(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(LAST_LINE_KEY)
+    const obj = raw ? JSON.parse(raw) : {}
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {}
+  } catch {
+    return {}
+  }
+}
+function lastLineOf(name?: string): string {
+  if (!name) return ''
+  if (!lastLineCache) lastLineCache = loadLastLines()
+  return String(lastLineCache[name] || '')
+}
+function rememberLastLine(name: string, url: string): void {
+  if (!name || !url) return
+  if (!lastLineCache) lastLineCache = loadLastLines()
+  if (lastLineCache[name] === url) return
+  lastLineCache[name] = url
+  const keys = Object.keys(lastLineCache)
+  if (keys.length > 300) delete lastLineCache[keys[0]]
+  try {
+    localStorage.setItem(LAST_LINE_KEY, JSON.stringify(lastLineCache))
+  } catch {
+    /* ignore */
+  }
+}
+
 /**
- * 按实测速度给频道的线路排序：已测通且最快的在前，未测的次之，已测挂的在最后。
- * 「连不上就切下一个速度最快的源」与「按速度排序」都依赖这个顺序。
+ * 线路排序：
+ * 1) 上次成功播放过的线路优先（可用或尚未测速，且未被标记失败）；
+ * 2) 已测通在前、未测次之、已测挂/已标记失败在后；
+ * 3) 速度优先：延迟低者在前；速度接近（差值 ≤ max(20ms, min×15%)）时分辨率更高者优先。
  */
-function rankedLines(channel: LiveChannelEntry, table: HealthMap): number[] {
+function rankedLines(channel: LiveChannelEntry, table: HealthMap, dead?: Set<string>): number[] {
+  const last = lastLineOf(channel.name)
   return channel.urls
     .map((u, i) => {
       const h = isHttpUrl(u.url) ? table[u.url] : undefined
-      return { i, ok: h?.ok ? true : false, unknown: !h, ms: h?.ms ?? Number.MAX_SAFE_INTEGER }
+      const unsupported = lineUnsupported(h)
+      const isDead = Boolean(dead?.has(u.url)) || unsupported
+      const ok = Boolean(h?.ok && !isDead)
+      const unknown = !h && !isDead
+      return {
+        i,
+        ok,
+        unknown,
+        ms: h?.ms ?? Number.MAX_SAFE_INTEGER,
+        height: Number(h?.height || 0),
+        last: Boolean(last) && u.url === last
+      }
     })
     .sort((a, b) => {
-      if (a.ok !== b.ok) return a.ok ? -1 : 1
-      if (a.unknown !== b.unknown) return a.unknown ? -1 : 1
+      const la = a.last && (a.ok || a.unknown)
+      const lb = b.last && (b.ok || b.unknown)
+      if (la !== lb) return la ? -1 : 1
+      const ga = a.ok ? 0 : a.unknown ? 1 : 2
+      const gb = b.ok ? 0 : b.unknown ? 1 : 2
+      if (ga !== gb) return ga - gb
+      const diff = Math.abs(a.ms - b.ms)
+      const near = diff <= Math.max(20, Math.min(a.ms, b.ms) * 0.15)
+      if (!near) return a.ms - b.ms
+      if (a.height !== b.height) return b.height - a.height
       return a.ms - b.ms
     })
     .map((x) => x.i)
@@ -94,7 +303,7 @@ function healthOf(urls: string[], table: HealthMap): ChannelHealth {
     }
     const h = table[u]
     if (!h) unknown++
-    else if (h.ok) ok++
+    else if (h.ok && !lineUnsupported(h)) ok++
     else dead++
   }
   return { ok, dead, unknown }
@@ -120,8 +329,35 @@ export function Live(): JSX.Element {
   // 线路体检表：url -> 结果。用来优先播活的线路、把死频道藏起来
   const [health, setHealth] = useState<HealthMap>({})
   const [showDead, setShowDead] = useState(() => savedLiveUi.showDead)
+  const [onlyPlayable, setOnlyPlayable] = useState<boolean>(() => readOnlyPlayable())
+  const [favChannels, setFavChannels] = useState<string[]>(() => loadFavChannels())
   const [probing, setProbing] = useState(false)
+  const [probeProgress, setProbeProgress] = useState<{ done: number; total: number } | null>(null)
+  const probeCancelRef = useRef(false)
   const [picking, setPicking] = useState(false)
+  const [lineMenuOpen, setLineMenuOpen] = useState(false)
+  const lineMenuRef = useRef<HTMLDivElement | null>(null)
+
+  // 直播源分组筛选（默认魔盒直播，可切换神马直播 / 全部等）
+  const [groupFilter, setGroupFilter] = useState<string>(() => readLiveGroupFilter())
+  const [groupFilterOpen, setGroupFilterOpen] = useState(false)
+  const groupFilterRef = useRef<HTMLDivElement | null>(null)
+  // 影视仓 TV 风格直播页：左侧双列分步收起（0=全显示，1=隐藏分类列，2=隐藏频道列）、频道可按速度排序
+  const [sideStage, setSideStage] = useState<0 | 1 | 2>(0)
+  const [sortBySpeed, setSortBySpeed] = useState(false)
+  const [epgInfo, setEpgInfo] = useState<{ current?: EpgProgram; next?: EpgProgram }>({})
+  // 节目单弹窗：当天完整节目表、当前节目进度与节目提醒
+  const [epgModalOpen, setEpgModalOpen] = useState(false)
+  const [epgDayLoading, setEpgDayLoading] = useState(false)
+  const [epgDay, setEpgDay] = useState<{ ok: boolean; programs: EpgProgram[]; currentIndex: number; now: number; error?: string }>({
+    ok: false,
+    programs: [],
+    currentIndex: -1,
+    now: Date.now()
+  })
+  const [epgTick, setEpgTick] = useState(() => Date.now())
+  const [epgReminders, setEpgReminders] = useState<Record<string, boolean>>({})
+  const epgTimersRef = useRef<Map<string, number>>(new Map())
 
   // 动态直播订阅：只管理用户主动提供的地址，不内置任何源
   const [subscriptions, setSubscriptions] = useState<LiveSubscription[]>([])
@@ -150,10 +386,18 @@ export function Live(): JSX.Element {
   const stageWrapRef = useRef<HTMLDivElement | null>(null)
   const stageRef = useRef<HTMLDivElement | null>(null)
   const artRef = useRef<ReturnType<typeof createArt> | null>(null)
+  /** 本会话内已确认播放失败的线路，避免反复切回死线路 */
+  const deadLinesRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     void loadLive()
   }, [loadLive])
+
+  // 直播页使用全屏深色舞台：给 body 加标记，隐藏页面滚动并压暗顶部栏
+  useEffect(() => {
+    document.body.classList.add('live-tv-mode')
+    return () => document.body.classList.remove('live-tv-mode')
+  }, [])
 
   const reloadSubscriptions = useCallback(async (): Promise<LiveSubscription[]> => {
     setSubsLoading(true)
@@ -198,6 +442,92 @@ export function Live(): JSX.Element {
 
   const rawGroups = live?.groups ?? []
 
+  /** 所有原始分组及频道数（来自 M3U group-title），用于筛选按钮菜单 */
+  const rawGroupOptions = useMemo(
+    () => rawGroups.map((g) => ({ name: g.name, count: g.channels.length })),
+    [rawGroups]
+  )
+  const rawGroupTotal = useMemo(() => rawGroupOptions.reduce((n, g) => n + g.count, 0), [rawGroupOptions])
+
+  /** 把本地保存的筛选值解析成实际生效的分组名；默认只保留「魔盒直播」 */
+  const resolvedGroupFilter = useMemo(() => {
+    if (groupFilter === LIVE_GROUP_DEFAULT || !groupFilter) {
+      const mohe = rawGroups.find((g) => /魔盒/.test(g.name))
+      return mohe ? mohe.name : 'all'
+    }
+    if (groupFilter === 'all') return 'all'
+    return rawGroups.some((g) => g.name === groupFilter) ? groupFilter : 'all'
+  }, [groupFilter, rawGroups])
+
+  const filteredRawGroups = useMemo(() => {
+    if (resolvedGroupFilter === 'all') return rawGroups
+    return rawGroups.filter((g) => g.name === resolvedGroupFilter)
+  }, [rawGroups, resolvedGroupFilter])
+
+  const chooseGroupFilter = useCallback((value: string): void => {
+    setGroupFilter(value)
+    setGroupFilterOpen(false)
+    try {
+      localStorage.setItem(LIVE_GROUP_FILTER_KEY, value)
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  /** 收藏 / 取消收藏频道（收藏的频道置顶显示） */
+  const toggleFavChannel = useCallback((name: string): void => {
+    setFavChannels((prev) => {
+      const next = prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
+      try {
+        localStorage.setItem(FAV_CHANNELS_KEY, JSON.stringify(next))
+      } catch {
+        /* ignore */
+      }
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!groupFilterOpen) return
+    const onDown = (e: MouseEvent): void => {
+      if (groupFilterRef.current && !groupFilterRef.current.contains(e.target as Node)) {
+        setGroupFilterOpen(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setGroupFilterOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [groupFilterOpen])
+
+  // 切换分组筛选后，当前播放的频道不在筛选结果里则清空舞台，避免列表与画面不一致
+  useEffect(() => {
+    if (!picked || resolvedGroupFilter === 'all') return
+    if (picked.group !== resolvedGroupFilter) setPicked(null)
+  }, [resolvedGroupFilter, picked])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ONLY_PLAYABLE_KEY, onlyPlayable ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }, [onlyPlayable])
+
+  useEffect(() => {
+    if (!lineMenuOpen) return
+    const onDown = (e: MouseEvent): void => {
+      if (lineMenuRef.current && !lineMenuRef.current.contains(e.target as Node)) setLineMenuOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [lineMenuOpen])
+
   useEffect(() => {
     savedLiveUi.group = group
     savedLiveUi.kw = kw
@@ -236,13 +566,13 @@ export function Live(): JSX.Element {
         map.set(key, { name: key, group: groupName, urls: [{ url, source, ...(sourceId ? { sourceId } : {}) }] })
       }
     }
-    for (const g of rawGroups) {
+    for (const g of filteredRawGroups) {
       for (const c of g.channels) {
         for (const u of c.urls) add(c.name, c.group, u.url, u.source, u.sourceId)
       }
     }
     return [...map.values()]
-  }, [rawGroups])
+  }, [filteredRawGroups])
 
   const sourceRows = useMemo<LiveSourceRow[]>(() => {
     const meta = settings?.liveSourceMeta ?? {}
@@ -294,13 +624,8 @@ export function Live(): JSX.Element {
     return [...favoriteRows, ...configRows, ...subRows]
   }, [live, subscriptions, favorites, settings?.liveSourceMeta])
 
-  // 选择单个直播源时只保留该源的线路；选择「全部源」时保持聚合结果
-  const sourcePool = useMemo(() => {
-    if (selectedSourceId === 'all') return mergedPool
-    return mergedPool
-      .map((c) => ({ ...c, urls: c.urls.filter((u) => u.sourceId === selectedSourceId) }))
-      .filter((c) => c.urls.length > 0)
-  }, [mergedPool, selectedSourceId])
+  // 直播源管理已移到设置 → 配置源，直播页始终使用聚合后的全部启用直播源
+  const sourcePool = mergedPool
 
   useEffect(() => {
     if (selectedSourceId === 'all') return
@@ -331,7 +656,8 @@ export function Live(): JSX.Element {
 
   // 默认落在「央视」；保留会话内选中的分类
   useEffect(() => {
-    if (categoryGroups.some((g) => g.name === group)) return
+    // 「全部频道」是合法选项，不能被下面的兜底逻辑重置回「央视」
+    if (group === 'all' || categoryGroups.some((g) => g.name === group)) return
     setGroup('cctv')
   }, [categoryGroups, group])
 
@@ -342,16 +668,27 @@ export function Live(): JSX.Element {
       : group === 'all'
         ? sourcePool
         : categoryGroups.find((g) => g.name === group)?.channels ?? []
-    // 按实测最快延迟排序；未测的排在已测通的后面
-    return [...base].sort((a, b) => {
-      const am = bestLatency(a, health)
-      const bm = bestLatency(b, health)
-      if (am === undefined && bm === undefined) return 0
-      if (am === undefined) return 1
-      if (bm === undefined) return -1
-      return am - bm
-    })
-  }, [sourcePool, categoryGroups, group, kw, health])
+    // 默认按电视台顺序排列；开启「按速度排序」时按实测最快延迟升序（未测的排在后面）
+    let sorted: LiveChannelEntry[]
+    if (sortBySpeed) {
+      sorted = [...base].sort((a, b) => {
+        const am = bestLatency(a, health)
+        const bm = bestLatency(b, health)
+        if (am === undefined && bm === undefined) return compareTvOrder(a.name, b.name)
+        if (am === undefined) return 1
+        if (bm === undefined) return -1
+        return am - bm
+      })
+    } else {
+      sorted = [...base].sort((a, b) => compareTvOrder(a.name, b.name))
+    }
+    // 收藏频道置顶（其余保持当前排序）
+    if (favChannels.length) {
+      const favSet = new Set(favChannels)
+      sorted = [...sorted.filter((c) => favSet.has(c.name)), ...sorted.filter((c) => !favSet.has(c.name))]
+    }
+    return sorted
+  }, [sourcePool, categoryGroups, group, kw, sortBySpeed, health, favChannels])
 
   /** 某条线路的体检结果，用来在切线路的 chip 上打点 */
   const urlHealth = useCallback(
@@ -461,11 +798,38 @@ export function Live(): JSX.Element {
   const urlRef = useRef(url)
   urlRef.current = url
 
-  /** 10 秒连不上或拉流失败时，切到「下一条速度最快」的线路 */
+  /** 把播放失败的线路标记为不可用（本会话 + 持久化到主进程体检表），避免反复切回 */
+  const markLineDead = useCallback((cur: LiveChannelEntry | null, idx: number): void => {
+    const failedUrl = cur?.urls[idx]?.url
+    if (!failedUrl) return
+    const v = artRef.current?.video as HTMLVideoElement | undefined
+    const curSrc = v ? v.currentSrc || v.src || '' : ''
+    // 切换线路过程中的旧错误事件可能晚到：当前实际播放地址与失败线路不一致时不误标
+    if (curSrc && /^https?:/i.test(curSrc) && curSrc !== failedUrl) return
+    deadLinesRef.current.add(failedUrl)
+    setHealth((prev) => ({
+      ...prev,
+      [failedUrl]: {
+        ...(prev[failedUrl] || { ms: 999999 }),
+        ok: false,
+        at: Date.now(),
+        error: prev[failedUrl]?.error || '播放失败',
+        reason: prev[failedUrl]?.reason || 'network'
+      }
+    }))
+    try {
+      void window.api.live.reportDead?.(failedUrl)
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  /** 10 秒连不上或拉流失败时，切到「下一条速度最快」的可用线路（跳过失败线路与上次失败记录） */
   const switchToNextFastest = useCallback(
     (cur: LiveChannelEntry, fromIdx: number, table: HealthMap, reason: string): boolean => {
-      const ranked = rankedLines(cur, table).filter(
-        (i) => i !== fromIdx && isHttpUrl(cur.urls[i].url)
+      const dead = deadLinesRef.current
+      const ranked = rankedLines(cur, table, dead).filter(
+        (i) => i !== fromIdx && isHttpUrl(cur.urls[i].url) && !dead.has(cur.urls[i].url)
       )
       const alive = ranked.filter((i) => table[cur.urls[i].url]?.ok)
       const unknown = ranked.filter((i) => !table[cur.urls[i].url])
@@ -493,10 +857,11 @@ export function Live(): JSX.Element {
     if (!art) return
     watchdogRef.current = setTimeout(() => {
       const { picked: cur, lineIndex: idx, health: table } = latestRef.current
+      markLineDead(cur, idx)
       if (cur && switchToNextFastest(cur, idx, table, `${CONNECT_TIMEOUT} 秒未连通`)) return
       art.notice.show = `${CONNECT_TIMEOUT} 秒未连通，可换个频道或先做连接测速`
     }, CONNECT_TIMEOUT * 1000)
-  }, [clearWatchdog, switchToNextFastest])
+  }, [clearWatchdog, markLineDead, switchToNextFastest])
 
   // 常驻播放器实例：换台用 switchUrl 热切换，不 el.innerHTML='' / destroy 重建，
   // 这样全屏（原生或网页全屏）绑在实例 DOM 上，换台不会跳出全屏。
@@ -515,7 +880,16 @@ export function Live(): JSX.Element {
       artRef.current = art
       loadedUrlRef.current = initialUrl
       art.on('video:canplay', clearWatchdog)
-      art.on('video:playing', clearWatchdog)
+      art.on('video:playing', () => {
+        clearWatchdog()
+        // 记录当前频道最后成功播放的线路，下次选这个台时优先使用
+        const { picked: cur, lineIndex: idx } = latestRef.current
+        const playingUrl = cur?.urls[idx]?.url
+        if (cur && playingUrl) {
+          rememberLastLine(cur.name, playingUrl)
+          deadLinesRef.current.delete(playingUrl)
+        }
+      })
       // 全屏（原生或网页全屏）切台时保持纯画面：隐藏控制栏、通知与页面级 toast / 鼠标指针
       const syncCinema = (): void => {
         const full = Boolean(document.fullscreenElement) || Boolean(art.fullscreenWeb)
@@ -535,12 +909,13 @@ export function Live(): JSX.Element {
       art.on('video:error', () => {
         clearWatchdog()
         const { picked: cur, lineIndex: idx, health: table } = latestRef.current
+        markLineDead(cur, idx)
         if (cur && switchToNextFastest(cur, idx, table, '线路连接失败')) return
         art.notice.show = '这个频道拉流失败，换一条线路试试'
       })
       return art
     },
-    [settings?.accent, clearWatchdog, switchToNextFastest]
+    [settings?.accent, clearWatchdog, markLineDead, switchToNextFastest]
   )
 
   // 仅在主题色变化 / 组件卸载时销毁重建实例，避免换台时销毁导致全屏跳出
@@ -568,35 +943,55 @@ export function Live(): JSX.Element {
     armWatchdog()
   }, [url, resolved?.referer, settings?.accent, picking, resolving, resolveError, ensureArt, armWatchdog])
 
-  /** 点频道：按实测速度挑最快的线路，没测过就先当场测速 */
+  /**
+   * 点频道：优先使用上次成功播放的线路；否则按「速度优先、接近时分辨率更高」挑可用线路。
+   * 没有明确可用线路时立即先起播（记住的/未知线路），后台测速出可用线路再热切换，避免卡住等待。
+   */
   const play = useCallback(
     async (channel: LiveChannelEntry): Promise<void> => {
-      // 点击任意频道后自动收起直播源管理，给下方直播界面留出空间
       setManagerCollapsed(true)
       setPicked(channel)
       setPickSeq((n) => n + 1)
 
-      const ranked = rankedLines(channel, health)
+      const dead = deadLinesRef.current
+      const ranked = rankedLines(channel, health, dead)
+      if (!ranked.length) return
+      const lastUrl = lastLineOf(channel.name)
+      const remembered = lastUrl
+        ? ranked.find((i) => {
+            const u = channel.urls[i]
+            if (!u || u.url !== lastUrl || dead.has(u.url)) return false
+            const h = health[u.url]
+            return !h || h.ok
+          })
+        : undefined
+      const knownOk = ranked.find(
+        (i) => isHttpUrl(channel.urls[i].url) && health[channel.urls[i].url]?.ok && !dead.has(channel.urls[i].url)
+      )
       const fastest =
-        ranked.find((i) => isHttpUrl(channel.urls[i].url) && health[channel.urls[i].url]?.ok) ??
-        ranked[0] ??
-        0
+        remembered ?? knownOk ?? ranked.find((i) => !dead.has(channel.urls[i].url)) ?? ranked[0] ?? 0
       setLineIndex(fastest)
       if (health[channel.urls[fastest]?.url]?.ok) return
 
+      // 后台测速：不阻塞起播；测出可用且更合适的线路时再热切换
       const urls = channel.urls.map((u) => u.url).filter(isHttpUrl)
       if (!urls.length) return
-      setPicking(true)
-      try {
-        const next = await probe(urls, { timeout: CONNECT_TIMEOUT })
-        const hit = next ? rankedLines(channel, next).find((i) => next[channel.urls[i].url]?.ok) : undefined
-        if (hit !== undefined && hit > 0) setLineIndex(hit)
-        else if (next && hit === undefined) {
-          notify(`${channel.name}：${urls.length} 条线路都没拉起来，可以换一个频道试试`, 'warn')
+      void (async () => {
+        try {
+          const next = await probe(urls, { timeout: CONNECT_TIMEOUT })
+          if (!next) return
+          const hit = rankedLines(channel, next, deadLinesRef.current).find(
+            (i) => next[channel.urls[i].url]?.ok && !deadLinesRef.current.has(channel.urls[i].url)
+          )
+          if (hit !== undefined) {
+            if (latestRef.current.picked?.name === channel.name && hit !== fastest) setLineIndex(hit)
+          } else if (latestRef.current.picked?.name === channel.name) {
+            notify(`${channel.name}：${urls.length} 条线路都没拉起来，可以换一个频道试试`, 'warn')
+          }
+        } catch {
+          /* ignore */
         }
-      } finally {
-        setPicking(false)
-      }
+      })()
     },
     [health, notify, probe]
   )
@@ -890,15 +1285,47 @@ export function Live(): JSX.Element {
     notify('播放地址已复制', 'success')
   }, [url, notify])
 
+  /** 取消正在进行的全部测速（当前小批测完即停） */
+  const cancelProbe = useCallback((): void => {
+    probeCancelRef.current = true
+  }, [])
+
+  /** 测速：测试当前所有频道（全部启用直播源聚合后的全部线路），结果用于按速度排序；显示进度并支持中途取消 */
   const recheck = useCallback(async (): Promise<void> => {
     await window.api.live.clearHealth()
     warmedRef.current = new Set()
     setHealth({})
-    const list = sourcePool.slice(0, 120)
-    notify(`正在连接测速 ${list.length} 个频道（${CONNECT_TIMEOUT}s 超时）…`, 'info')
-    await warm(list, true)
-    notify('连接测速完成，已按速度排序', 'success')
-  }, [sourcePool, warm, notify])
+    const allUrls = [...new Set(sourcePool.flatMap((c) => c.urls.map((u) => u.url)))].filter(isHttpUrl)
+    if (!allUrls.length) {
+      notify('当前没有可测速的频道线路', 'warn')
+      return
+    }
+    probeCancelRef.current = false
+    setProbing(true)
+    setProbeProgress({ done: 0, total: allUrls.length })
+    let done = 0
+    try {
+      // 主进程单次最多处理 60 条，这里分批 16 条依次测：既避免一次打满网络，也让取消能及时生效
+      const BATCH = 16
+      for (let i = 0; i < allUrls.length; i += BATCH) {
+        if (probeCancelRef.current) break
+        const batch = allUrls.slice(i, i + BATCH)
+        for (const u of batch) warmedRef.current.add(u)
+        await probe(batch, { force: true })
+        done = Math.min(allUrls.length, i + batch.length)
+        setProbeProgress({ done, total: allUrls.length })
+      }
+      if (probeCancelRef.current) {
+        notify(`已取消测速（已测 ${done}/${allUrls.length} 条线路，结果已保留）`, 'info')
+      } else {
+        notify(`全部测速完成：${sourcePool.length} 个频道、${allUrls.length} 条线路，已按速度排序`, 'success')
+      }
+    } finally {
+      setProbing(false)
+      setProbeProgress(null)
+      probeCancelRef.current = false
+    }
+  }, [sourcePool, probe, notify])
 
   /**
    * 判定不可用 = 所有能探的线路都探过且全挂、又没有房间号线路可试。
@@ -918,7 +1345,8 @@ export function Live(): JSX.Element {
     return { visible: alive, hidden: dead }
   }, [channels, health])
 
-  const shown = showDead ? channels : visible
+  // 仅显示可用频道：隐藏所有线路都已确认不可用（含编码不支持）的频道；关闭后显示全部
+  const shown = onlyPlayable ? visible : channels
 
   const failed = live?.sources.filter((s) => s.error && !s.disabled) ?? []
   const channelCount = sourcePool.length
@@ -1036,387 +1464,157 @@ export function Live(): JSX.Element {
     })
   }, [])
 
+  // 节目单：按当前频道名与直播源声明的 EPG 地址查询正在播放 / 接下来节目，每分钟刷新
+  useEffect(() => {
+    const name = picked?.name
+    if (!name) {
+      setEpgInfo({})
+      return
+    }
+    const urls = live?.epgUrls ?? []
+    if (!urls.length) {
+      setEpgInfo({})
+      return
+    }
+    let alive = true
+    const load = async (): Promise<void> => {
+      try {
+        const res = await window.api.epg.now(name, urls)
+        if (!alive) return
+        setEpgInfo(res.ok ? { current: res.current, next: res.next } : {})
+      } catch {
+        if (alive) setEpgInfo({})
+      }
+    }
+    void load()
+    const timer = window.setInterval(() => void load(), 60_000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [picked?.name, live?.epgUrls])
+
+  // 打开节目单弹窗时拉取当天完整节目表；每 30 秒刷新一次进度
+  useEffect(() => {
+    if (!epgModalOpen || !picked) return
+    let alive = true
+    setEpgDayLoading(true)
+    setEpgDay((prev) => ({ ...prev, now: Date.now() }))
+    void window.api.epg
+      .day(picked.name, live?.epgUrls ?? [])
+      .then((res) => {
+        if (!alive) return
+        setEpgDay({ ok: res.ok, programs: res.programs || [], currentIndex: res.currentIndex ?? -1, now: res.now || Date.now(), ...(res.error ? { error: res.error } : {}) })
+        setEpgTick(Date.now())
+      })
+      .catch((err: Error) => {
+        if (alive) setEpgDay({ ok: false, programs: [], currentIndex: -1, now: Date.now(), error: err.message })
+      })
+      .finally(() => {
+        if (alive) setEpgDayLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [epgModalOpen, picked?.name, live?.epgUrls])
+
+  useEffect(() => {
+    if (!epgModalOpen) return
+    const timer = window.setInterval(() => setEpgTick(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [epgModalOpen])
+
+  useEffect(
+    () => () => {
+      for (const t of epgTimersRef.current.values()) window.clearTimeout(t)
+      epgTimersRef.current.clear()
+    },
+    []
+  )
+
+  const epgKeyOf = (p: EpgProgram): string => `${p.start}-${p.title}`
+
+  /** 点击节目：正在播出的回到画面，未开始的设置/取消开播提醒，已结束的给出提示 */
+  const onEpgProgramClick = (p: EpgProgram, isCurrent: boolean, isPast: boolean): void => {
+    const key = epgKeyOf(p)
+    if (isCurrent) {
+      setEpgModalOpen(false)
+      notify(`正在播放：${p.title}`, 'info')
+      return
+    }
+    if (isPast) {
+      notify(`「${p.title}」已结束`, 'info')
+      return
+    }
+    const existing = epgTimersRef.current.get(key)
+    if (existing) {
+      window.clearTimeout(existing)
+      epgTimersRef.current.delete(key)
+      setEpgReminders((prev) => {
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+      notify(`已取消提醒：${p.title}`, 'info')
+      return
+    }
+    const delay = Math.max(0, p.start - Date.now())
+    const timer = window.setTimeout(() => {
+      epgTimersRef.current.delete(key)
+      setEpgReminders((prev) => {
+        const next = { ...prev }
+        delete next[key]
+        return next
+      })
+      notify(`节目开始：${p.title}${picked?.name ? `（${picked.name}）` : ''}`, 'success')
+    }, delay)
+    epgTimersRef.current.set(key, timer)
+    setEpgReminders((prev) => ({ ...prev, [key]: true }))
+    notify(`已设置提醒：${formatEpgTime(p.start)} 开播「${p.title}」`, 'success')
+  }
+
+  const formatEpgTime = (ts: number): string => {
+    const d = new Date(ts)
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  }
+
+  const pickedIndex = picked
+    ? Math.max(0, shown.findIndex((c) => c.name === picked.name && c.group === picked.group))
+    : -1
+
+  const cycleLine = (): void => {
+    if (!picked) return
+    const ranked = rankedLines(picked, health, deadLinesRef.current)
+    // 自动跳过不可用 / 编码不支持的线路（还有可用线路时）
+    const usable = ranked.filter((i) => {
+      const h = health[picked.urls[i]?.url]
+      return !deadLinesRef.current.has(picked.urls[i]?.url) && !lineUnsupported(h) && (!h || h.ok)
+    })
+    const pool = usable.length ? usable : ranked
+    const pos = pool.indexOf(lineIndex)
+    const next = pool.length ? pool[(pos + 1) % pool.length] : 0
+    setLineIndex(next)
+  }
+
+  const runSpeedTest = async (): Promise<void> => {
+    setSortBySpeed(true)
+    await recheck()
+  }
+
+  const toggleFullscreen = (): void => {
+    const art = artRef.current
+    const inNative = Boolean(document.fullscreenElement)
+    if (inNative) {
+      void document.exitFullscreen?.().catch(() => undefined)
+      return
+    }
+    const playerEl = art?.template?.$player as HTMLElement | undefined
+    const target = playerEl ?? document.documentElement
+    void (target.requestFullscreen?.() ?? Promise.resolve()).catch(() => undefined)
+  }
+
   return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <div className="page-title">电视直播</div>
-          <div className="page-sub">
-            {liveLoading
-              ? '正在读取已添加的频道清单…'
-              : `央视 ${categoryGroups[0].channels.length} · 地方卫视 ${categoryGroups[1].channels.length} · 共 ${channelCount} 个频道（已添加清单聚合，按测速排序）`}
-          </div>
-        </div>
-        <div className="page-actions">
-          {probing ? (
-            <span className="page-actions-note">
-              <span className="spin" />
-              正在连接测速…
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={probing || liveLoading}
-            onClick={() => void recheck()}
-          >
-            <Icon name="check" size={14} />
-            连接测速（10s）
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={liveLoading}
-            onClick={() => void loadLive(true)}
-          >
-            {liveLoading ? <span className="spin" /> : <Icon name="refresh" size={14} />}
-            重新拉取
-          </button>
-        </div>
-      </div>
-
-      <section className={`panel live-source-panel${managerCollapsed ? ' is-collapsed' : ''}`}>
-        <div className="live-source-head">
-          <div className="live-source-heading">
-            <div className="live-subscription-title">直播源管理</div>
-            <div className="text-3 fs-12">
-              配置源导入、动态订阅与收藏的直播源都汇总于此；点选“全部源”或单个源切换频道列表。
-            </div>
-          </div>
-          <div className="live-source-tools">
-            <span className="text-3 fs-12">
-              已启用 {enabledSourceCount} / {sourceRows.length} 个源 · 已收藏 {favorites.length} 个
-            </span>
-            <button
-              type="button"
-              className={`btn btn-ghost btn-sm${showSourceSearch ? ' is-on' : ''}`}
-              onClick={() => {
-                setShowSourceSearch((v) => !v)
-                setManagerCollapsed(false)
-              }}
-              title="展开或隐藏直播源搜索"
-            >
-              <Icon name="search" size={13} />
-              搜索
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setManagerCollapsed((v) => !v)}
-              title={managerCollapsed ? '展开直播源管理' : '收起管理面板，给下方直播界面留空间'}
-            >
-              <Icon name={managerCollapsed ? 'chevron-right' : 'chevron-left'} size={13} />
-              {managerCollapsed ? '展开' : '收起'}
-            </button>
-          </div>
-        </div>
-
-        {!managerCollapsed ? (
-          <div className="live-source-body">
-            {showSourceSearch ? (
-              <div className="live-source-search">
-                <div className="search-box">
-                  <span className="search-icon">
-                    <Icon name="search" size={14} />
-                  </span>
-                  <input
-                    placeholder="搜索直播源名称 / 备注 / 归属 / 地址"
-                    value={sourceKw}
-                    onChange={(e) => setSourceKw(e.target.value)}
-                  />
-                </div>
-                {sourceKw ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setSourceKw('')}
-                    title="清空搜索"
-                  >
-                    <Icon name="close" size={13} />
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="live-source-list">
-              <button
-                type="button"
-                className={`live-source-row live-source-all${selectedSourceId === 'all' ? ' active' : ''}`}
-                onClick={() => setSelectedSourceId('all')}
-              >
-                <span className="live-source-radio" aria-hidden="true" />
-                <span className="live-source-main">
-                  <span className="live-source-name">全部源</span>
-                  <span className="text-3 fs-12">合并所有已启用的直播源</span>
-                </span>
-                <span className="live-source-count">{mergedPool.length} 个频道</span>
-              </button>
-              {filteredSourceRows.map((row) => {
-                const active = selectedSourceId === row.id
-                const refreshing =
-                  row.kind === 'subscription' && row.subscription
-                    ? subsRefreshing.includes(row.subscription.id)
-                    : false
-                const editing = editingSourceId === row.id
-                return (
-                  <div
-                    className={`live-source-row${active ? ' active' : ''}${row.enabled ? '' : ' is-disabled'}${editing ? ' is-editing' : ''}`}
-                    key={row.id}
-                  >
-                    <button
-                      type="button"
-                      className="live-source-pick"
-                      disabled={!row.enabled}
-                      onClick={() => setSelectedSourceId(row.id)}
-                      title={row.enabled ? `只显示「${row.name}」的频道` : '请先启用该直播源'}
-                    >
-                      <span className="live-source-radio" aria-hidden="true" />
-                      <span className="live-source-main">
-                        <span className="live-source-name truncate" title={row.name}>
-                          {row.kind === 'favorite' ? <Icon name="star" size={12} /> : null}
-                          {row.name}
-                        </span>
-                        <span className="live-source-meta">
-                          <span className="tag tag-outline">
-                            {row.kind === 'favorite'
-                              ? '已收藏'
-                              : row.kind === 'config'
-                                ? `配置源${row.ownerName ? ` · ${row.ownerName}` : ''}`
-                                : '动态订阅'}
-                          </span>
-                          {row.note ? (
-                            <span className="live-source-note truncate" title={row.note}>
-                              {row.note}
-                            </span>
-                          ) : null}
-                          <span
-                            className={`text-3 fs-12${row.error ? ' text-danger' : ''}`}
-                            title={row.error || undefined}
-                          >
-                            {row.error ? `失败：${row.error}` : `${row.channels} 个频道`}
-                          </span>
-                          {row.subscription ? (
-                            <span className="text-3 fs-12">
-                              每 {row.subscription.refreshMinutes} 分钟
-                              {row.subscription.lastAt
-                                ? ` · ${new Date(row.subscription.lastAt).toLocaleString()}`
-                                : ' · 尚未成功刷新'}
-                            </span>
-                          ) : null}
-                        </span>
-                      </span>
-                    </button>
-                    <div className="live-source-actions">
-                      {row.kind !== 'favorite' ? (
-                        <Switch
-                          checked={row.enabled}
-                          onChange={(next) => void toggleLiveSource(row, next)}
-                          title={row.enabled ? '停用此直播源' : '启用此直播源'}
-                        />
-                      ) : null}
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        disabled={row.kind === 'config' ? liveLoading : !row.enabled || refreshing}
-                        onClick={() =>
-                          row.kind === 'config'
-                            ? void loadLive(true)
-                            : row.kind === 'favorite' && row.favorite
-                              ? void refreshFavoriteSource(row.favorite)
-                              : row.subscription && void refreshLiveSubscription(row.subscription.id)
-                        }
-                        title="重新拉取此直播源"
-                      >
-                        {refreshing || (row.kind === 'config' && liveLoading) ? (
-                          <span className="spin" />
-                        ) : (
-                          <Icon name="refresh" size={13} />
-                        )}
-                        刷新
-                      </button>
-                      {row.kind !== 'favorite' ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => void favoriteLiveSource(row)}
-                          title="收藏此直播源（频道快照独立保存，切换配置源不丢失）"
-                        >
-                          <Icon name="star" size={13} />
-                          收藏
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => (editing ? setEditingSourceId(null) : startEditSource(row))}
-                        title="修改名称与备注"
-                      >
-                        <Icon name="pencil" size={13} />
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => void deleteLiveSource(row)}
-                        title={row.kind === 'favorite' ? '取消收藏' : '删除此直播源'}
-                      >
-                        <Icon name="trash" size={13} />
-                        删除
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-              {editingSourceId ? (
-                <div className="live-source-editor panel">
-                  <div className="live-source-editor-row">
-                    <label className="grow">
-                      <span className="text-3 fs-12">名称</span>
-                      <input
-                        className="input"
-                        value={editNameDraft}
-                        placeholder="直播源名称"
-                        onChange={(e) => setEditNameDraft(e.target.value)}
-                      />
-                    </label>
-                    <label className="grow">
-                      <span className="text-3 fs-12">备注</span>
-                      <input
-                        className="input"
-                        value={editNoteDraft}
-                        placeholder="给这个直播源写点备注"
-                        onChange={(e) => setEditNoteDraft(e.target.value)}
-                      />
-                    </label>
-                    {sourceRows.find((r) => r.id === editingSourceId)?.kind === 'subscription' ? (
-                      <label className="live-subscription-interval">
-                        <span>每</span>
-                        <select
-                          className="input"
-                          value={editIntervalDraft}
-                          onChange={(e) => setEditIntervalDraft(e.target.value)}
-                        >
-                          {[1, 5, 15, 30, 60, 120, 360, 720, 1440].map((minutes) => (
-                            <option key={minutes} value={minutes}>{minutes}</option>
-                          ))}
-                        </select>
-                        <span>分钟刷新</span>
-                      </label>
-                    ) : null}
-                  </div>
-                  <div className="live-source-editor-actions">
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => setEditingSourceId(null)}
-                      disabled={savingEdit}
-                    >
-                      取消
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={savingEdit}
-                      onClick={() => {
-                        const row = sourceRows.find((r) => r.id === editingSourceId)
-                        if (row) void saveEditSource(row)
-                      }}
-                    >
-                      {savingEdit ? <span className="spin" /> : <Icon name="check" size={13} />}
-                      保存
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-              {!sourceRows.length ? (
-                <div className="field-hint">
-                  还没有直播源。可在“设置 → 配置源”导入包含直播的配置源，或在下方添加动态订阅。
-                </div>
-              ) : null}
-              {sourceRows.length && !filteredSourceRows.length ? (
-                <div className="field-hint">没有匹配的直播源。</div>
-              ) : null}
-            </div>
-
-            {Boolean(settings?.liveRemovedSourceUrls?.length) ? (
-              <div className="live-source-footer">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => void restoreRemovedSources()}
-                  title="重新拉取此前删除或失败自动清理的配置源直播源"
-                >
-                  <Icon name="refresh" size={13} />
-                  恢复已删除的直播源（{settings?.liveRemovedSourceUrls?.length}）
-                </button>
-              </div>
-            ) : null}
-
-            <div className="live-subscription-block">
-              <div className="live-subscription-head">
-                <div>
-                  <div className="live-subscription-title">添加动态直播源订阅</div>
-                  <div className="text-3 fs-12">
-                    填写你自己的 m3u / txt 地址，可定时自动刷新；本软件不提供或内置任何直播源。
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  disabled={subsRefreshAll || subsLoading || !subscriptions.some((s) => s.enabled)}
-                  onClick={() => void refreshAllLiveSubscriptions()}
-                >
-                  {subsRefreshAll ? <span className="spin" /> : <Icon name="refresh" size={13} />}
-                  全部刷新
-                </button>
-              </div>
-
-              <div className="live-subscription-form">
-                <input
-                  className="input live-subscription-name"
-                  placeholder="名称（可选）"
-                  value={subNameDraft}
-                  onChange={(e) => setSubNameDraft(e.target.value)}
-                />
-                <input
-                  className="input grow"
-                  type="url"
-                  placeholder="粘贴你自己的 m3u / txt 订阅地址（http:// 或 https://）"
-                  value={subUrlDraft}
-                  onChange={(e) => setSubUrlDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') void addLiveSubscription()
-                  }}
-                />
-                <label className="live-subscription-interval">
-                  <span>每</span>
-                  <input
-                    className="input"
-                    type="number"
-                    min={1}
-                    max={1440}
-                    step={1}
-                    value={subIntervalDraft}
-                    onChange={(e) => setSubIntervalDraft(e.target.value)}
-                    aria-label="自动刷新间隔分钟"
-                  />
-                  <span>分钟</span>
-                </label>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={addingSub || !subUrlDraft.trim()}
-                  onClick={() => void addLiveSubscription()}
-                >
-                  {addingSub ? <span className="spin" /> : <Icon name="plus" size={13} />}
-                  添加订阅
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : null}
-      </section>
-
+    <div className="page live-tv-page">
       {failed.length ? (
         <div className="banner banner-warn">
           {failed.length} 个直播源没拉到频道：{failed.map((s) => s.name).join('、')}
@@ -1434,95 +1632,110 @@ export function Live(): JSX.Element {
       ) : null}
 
       {live?.total ? (
-        <div className="live-layout">
-          <aside className="live-groups">
-            <div className="live-search">
-              <Icon name="search" size={14} />
-              <input
-                className="input"
-                placeholder="搜频道名"
-                value={kw}
-                onChange={(e) => setKw(e.target.value)}
-              />
-            </div>
-            <div className="live-group-list">
+        <div className={`ltv-shell ltv-side-stage-${sideStage}`}>
+          <aside className="ltv-side">
+            <div className="ltv-groups">
               <button
                 type="button"
-                className={`live-group${!kw && group === 'all' ? ' active' : ''}`}
+                className={`ltv-group${!kw && group === 'all' ? ' active' : ''}`}
                 onClick={() => {
                   setKw('')
                   setGroup('all')
                 }}
               >
-                <span className="grow truncate">全部频道</span>
-                <span className="live-group-count">{sourcePool.length}</span>
+                全部频道
               </button>
-              {categoryGroups
-                .filter((g) => g.channels.length)
-                .map((g) => (
-                  <button
-                    type="button"
-                    key={g.name}
-                    className={`live-group${!kw && g.name === group ? ' active' : ''}`}
-                    onClick={() => {
-                      setKw('')
-                      setGroup(g.name)
+              {categoryGroups.map((g) => (
+                <button
+                  type="button"
+                  key={g.name}
+                  className={`ltv-group${!kw && g.name === group ? ' active' : ''}`}
+                  onClick={() => {
+                    setKw('')
+                    setGroup(g.name)
+                  }}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+            <div className="ltv-channels">
+              {shown.map((c) => {
+                const h = healthOf(
+                  c.urls.map((u) => u.url),
+                  health
+                )
+                const dead = h.ok === 0 && h.unknown === 0
+                const ms = bestLatency(c, health)
+                // 最优线路（可用线路里最快/最高清）用于展示分辨率与编码
+                const bestUrl = ms !== undefined ? c.urls.find((u) => health[u.url]?.ok && health[u.url]?.ms === ms)?.url : undefined
+                const bestTech = bestUrl ? lineTechText(health[bestUrl]) : ''
+                const titleParts: string[] = []
+                if (h.ok) titleParts.push(`${h.ok} 条线路已确认可用`)
+                if (ms !== undefined) titleParts.push(`最快 ${ms}ms`)
+                if (bestTech) titleParts.push(bestTech)
+                if (dead) {
+                  const failed = c.urls.map((u) => health[u.url]).find((x) => x && lineUnsupported(x))
+                  titleParts.push(failed ? `${lineTechText(failed)} 浏览器不支持` : '线路均不可用')
+                }
+                const isFav = favChannels.includes(c.name)
+                return (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    key={`${c.group}::${c.name}`}
+                    className={`ltv-channel${picked?.name === c.name ? ' active' : ''}${dead ? ' is-dead' : ''}${isFav ? ' is-fav' : ''}`}
+                    title={titleParts.length ? titleParts.join(' · ') : undefined}
+                    onClick={() => void play(c)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        void play(c)
+                      }
                     }}
                   >
-                    <span className="grow truncate">{g.label}</span>
-                    <span className="live-group-count">{g.channels.length}</span>
-                  </button>
-                ))}
+                    <span className="ltv-channel-main">
+                      <span className="ltv-channel-name truncate">{c.name}</span>
+                      <span className="ltv-channel-meta truncate">{bestTech || (dead ? '线路不可用' : '')}</span>
+                    </span>
+                    <span className="ltv-channel-ms">
+                      {dead ? '不可用' : ms !== undefined ? `${ms}ms` : c.urls.length > 1 ? `${c.urls.length} 线` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className={`ltv-channel-star${isFav ? ' is-on' : ''}`}
+                      title={isFav ? '取消收藏频道' : '收藏频道（置顶显示）'}
+                      aria-label={isFav ? '取消收藏频道' : '收藏频道'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleFavChannel(c.name)
+                      }}
+                    >
+                      <Icon name="star" size={13} />
+                    </button>
+                  </div>
+                )
+              })}
+              {!shown.length ? (
+                <div className="ltv-empty">
+                  {kw ? '没有匹配的频道。' : hidden.length ? '这个分组下没有可用频道' : '这个分组下没有频道'}
+                </div>
+              ) : null}
             </div>
           </aside>
+          <button
+            type="button"
+            className="ltv-side-toggle"
+            onClick={() => setSideStage((v) => ((v + 1) % 3) as 0 | 1 | 2)}
+            title={sideStage === 0 ? '隐藏分类栏' : sideStage === 1 ? '隐藏频道列表' : '展开频道列表'}
+          >
+            {sideStage === 2 ? '›' : '‹'}
+          </button>
 
-          <div className="live-main">
-            {picked ? (
-              <div className="live-stage-wrap" ref={stageWrapRef}>
-                <div className="live-stage-head">
-                  <span className="live-stage-name">{picked.name}</span>
-                  <span className="tag tag-outline">{picked.group}</span>
-                  {picked.urls.length > 1 ? (
-                    <span className="source-chips">
-                      {picked.urls.map((u, i) => {
-                        const h = urlHealth(u.url)
-                        return (
-                          <button
-                            type="button"
-                            key={u.url}
-                            className={`chip chip-source${i === lineIndex ? ' active' : ''}`}
-                            title={h ? `${u.url}（${h.ok ? `正常 ${h.ms}ms` : h.error}）` : u.url}
-                            onClick={() => setLineIndex(i)}
-                          >
-                            {i === lineIndex ? <Icon name="check" size={12} /> : null}
-                            {h ? <span className={`dot ${h.ok ? 'ok' : 'bad'}`} /> : null}
-                            {u.source}
-                          </button>
-                        )
-                      })}
-                    </span>
-                  ) : null}
-                  <span className="grow" />
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    disabled={!url}
-                    onClick={() => void openExternal()}
-                  >
-                    <Icon name="external" size={13} />
-                    外部播放器
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    disabled={!url}
-                    onClick={() => void copyUrl()}
-                  >
-                    <Icon name="link" size={13} />
-                    复制地址
-                  </button>
-                </div>
-                <div className="live-stage-holder">
+          <div className="ltv-main">
+            <div className="ltv-stage-wrap" ref={stageWrapRef}>
+              {picked ? (
+                <>
                   <div className="live-stage" ref={stageRef} />
                   {resolveError ? (
                     <div className="live-stage-overlay live-stage-msg">
@@ -1551,77 +1764,282 @@ export function Live(): JSX.Element {
                       <div className="live-stage-msg-desc">正在挑一条能用的线路…</div>
                     </div>
                   ) : null}
+                </>
+              ) : (
+                <div className="ltv-placeholder">
+                  <Icon name="live" size={34} />
+                  <div>选择左侧频道开始播放</div>
                 </div>
-                <div className="player-url mono" title={url || rawUrl}>
-                  <span className="player-url-text">{url || rawUrl}</span>
-                </div>
-              </div>
-            ) : null}
+              )}
 
-            <div className="panel panel-body-pad live-channels-panel">
-              <div className="live-channels-head">
-                <span>
-                  共 {channels.length} 个频道 · 已按连接速度排序
-                  {hidden.length ? ` · 其中 ${hidden.length} 个没探到可用线路` : ''}
-                </span>
-                <span className="grow" />
-                <span
-                  className="live-switch-hint"
-                  title="Enter 进入/退出全屏，ESC 退出全屏；触摸板双指左右滑动一次切一个台，或按键盘 ← / → 方向键切换频道"
-                >
-                  ← → 或触摸板左右滑切台 · Enter 全屏
-                </span>
-                {hidden.length || showDead ? (
+              <div className="ltv-topbar">
+                <div className="live-group-filter ltv-filter" ref={groupFilterRef}>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setShowDead((v) => !v)}
+                    className={`ltv-filter-btn${groupFilterOpen ? ' is-on' : ''}`}
+                    disabled={!rawGroups.length}
+                    onClick={() => setGroupFilterOpen((v) => !v)}
+                    title="按直播源分组筛选频道（魔盒直播 / 神马直播 等）"
+                    aria-haspopup="menu"
+                    aria-expanded={groupFilterOpen}
                   >
-                    {showDead ? `隐藏这 ${hidden.length} 个不可用` : `显示 ${hidden.length} 个不可用`}
+                    <span className="ltv-filter-tag">源</span>
+                    <span className="ltv-filter-name">
+                      {resolvedGroupFilter === 'all' ? '全部频道' : cleanGroupLabel(resolvedGroupFilter)}
+                    </span>
+                    <span className="ltv-filter-caret">▾</span>
                   </button>
-                ) : null}
+                  {groupFilterOpen ? (
+                    <div className="ltv-filter-menu" role="menu">
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={resolvedGroupFilter === 'all'}
+                        className={`ltv-filter-item${resolvedGroupFilter === 'all' ? ' active' : ''}`}
+                        onClick={() => chooseGroupFilter('all')}
+                      >
+                        <span className="ltv-filter-item-name truncate">全部频道</span>
+                        <span className="ltv-filter-item-count">{rawGroupTotal}</span>
+                      </button>
+                      {rawGroupOptions.map((g) => (
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={resolvedGroupFilter === g.name}
+                          key={g.name}
+                          className={`ltv-filter-item${resolvedGroupFilter === g.name ? ' active' : ''}`}
+                          onClick={() => chooseGroupFilter(g.name)}
+                          title={g.name}
+                        >
+                          <span className="ltv-filter-item-name truncate">{cleanGroupLabel(g.name)}</span>
+                          <span className="ltv-filter-item-count">{g.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+                <div className="ltv-topbar-right">
+                  <div className={`ltv-search${kw ? ' has-value' : ''}`}>
+                    <Icon name="search" size={14} />
+                    <input
+                      type="text"
+                      className="ltv-search-input"
+                      placeholder="搜索频道…"
+                      value={kw}
+                      onChange={(e) => setKw(e.target.value)}
+                      aria-label="搜索直播频道"
+                    />
+                    {kw ? (
+                      <button
+                        type="button"
+                        className="ltv-search-clear"
+                        onClick={() => setKw('')}
+                        title="清空搜索"
+                        aria-label="清空搜索"
+                      >
+                        <Icon name="close" size={12} />
+                      </button>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className={`ltv-option-btn${onlyPlayable ? ' is-on' : ''}`}
+                    onClick={() => setOnlyPlayable((v) => !v)}
+                    title={onlyPlayable ? '当前只显示有可用线路的频道，点击显示全部频道' : '当前显示全部频道，点击仅显示有可用线路的频道'}
+                  >
+                    <span className="ltv-option-dot" />
+                    仅显示可用
+                  </button>
+                </div>
               </div>
 
-              <div className="live-channels">
-                {shown.map((c) => {
-                  const h = healthOf(
-                    c.urls.map((u) => u.url),
-                    health
-                  )
-                  const dead = h.ok === 0 && h.unknown === 0
-                  const ms = bestLatency(c, health)
+              {probeProgress ? (
+                <div className="ltv-progress" role="status">
+                  <div className="ltv-progress-head">
+                    <span className="spin" />
+                    <span>正在测速 {probeProgress.done}/{probeProgress.total} 条线路</span>
+                    <button type="button" className="ltv-progress-cancel" onClick={cancelProbe}>
+                      取消
+                    </button>
+                  </div>
+                  <div className="ltv-progress-bar">
+                    <i style={{ width: `${Math.round((probeProgress.done / Math.max(1, probeProgress.total)) * 100)}%` }} />
+                  </div>
+                </div>
+              ) : null}
+
+              {picked ? (
+                <div className="ltv-info">
+                  <div className="ltv-info-badge">{pickedIndex + 1}</div>
+                  <div className="ltv-info-main">
+                    <div className="ltv-info-row">
+                      <span className="ltv-info-num-text">{pickedIndex + 1}</span>
+                      <span className="ltv-info-name truncate" title={picked.name}>
+                        {picked.name}
+                      </span>
+                      <span className="ltv-tag ltv-tag-group" title={picked.group}>
+                        {cleanGroupLabel(picked.group)}
+                      </span>
+                      {picked.urls.length > 1 ? (
+                        <div className="ltv-line-picker" ref={lineMenuRef}>
+                          <button
+                            type="button"
+                            className={`ltv-tag ltv-tag-btn${lineMenuOpen ? ' is-open' : ''}`}
+                            onClick={() => setLineMenuOpen((v) => !v)}
+                            title="查看线路测速结果并切换线路"
+                          >
+                            线路 {lineIndex + 1}/{picked.urls.length} ▾
+                          </button>
+                          {lineMenuOpen ? (
+                            <div className="ltv-line-menu" role="menu">
+                              {picked.urls.map((u, i) => {
+                                const lh = health[u.url]
+                                const bad = lineUnsupported(lh) || (lh && !lh.ok) || deadLinesRef.current.has(u.url)
+                                return (
+                                  <button
+                                    type="button"
+                                    role="menuitemradio"
+                                    aria-checked={i === lineIndex}
+                                    key={`${u.url}-${i}`}
+                                    className={`ltv-line-item${i === lineIndex ? ' active' : ''}${bad ? ' is-dead' : ''}`}
+                                    onClick={() => {
+                                      setLineIndex(i)
+                                      setLineMenuOpen(false)
+                                    }}
+                                    title={u.url}
+                                  >
+                                    <span className="ltv-line-index">{i + 1}</span>
+                                    <span className="ltv-line-info">
+                                      <span className="ltv-line-tech truncate">
+                                        {lineTechText(lh) || (lh ? '' : '未测速')}
+                                        {lh?.ok && !lineUnsupported(lh) ? ` · ${lh.ms}ms` : ''}
+                                      </span>
+                                      <span className="ltv-line-state truncate">
+                                        {lineUnsupported(lh)
+                                          ? `${lineTechText(lh)} · 浏览器不支持`
+                                          : lh?.ok
+                                            ? '可用'
+                                            : lh
+                                              ? lh.error || '不可用'
+                                              : '未测速'}
+                                      </span>
+                                    </span>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="ltv-tag ltv-tag-epg"
+                        onClick={() => setEpgModalOpen(true)}
+                      >
+                        节目单
+                      </button>
+                    </div>
+                    {rawUrl && health[rawUrl] ? (
+                      <div className="ltv-line-meta truncate" title={rawUrl}>
+                        {lineDetailText(health[rawUrl])}
+                      </div>
+                    ) : null}
+                    <div className="ltv-info-show" title={epgInfo.current?.desc || undefined}>
+                      {epgInfo.current
+                        ? `正在播放：${epgInfo.current.title}（${formatEpgTime(epgInfo.current.start)}-${formatEpgTime(epgInfo.current.end)}）`
+                        : '正在播放：暂无节目信息'}
+                    </div>
+                    <div className="ltv-info-next">
+                      {epgInfo.next
+                        ? `接下来：${formatEpgTime(epgInfo.next.start)} ${epgInfo.next.title}`
+                        : '接下来：暂无节目单'}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="ltv-controls">
+                <button type="button" className="ltv-ctrl" onClick={() => stepChannel(-1)}>
+                  ‹ 上一台
+                </button>
+                <button type="button" className="ltv-ctrl" disabled={probing} onClick={() => void runSpeedTest()}>
+                  {probing ? '测速中…' : '测速'}
+                </button>
+                <span className="grow" />
+                <button type="button" className="ltv-ctrl" onClick={() => stepChannel(1)}>
+                  下一台 ›
+                </button>
+                <button type="button" className="ltv-ctrl" onClick={toggleFullscreen}>
+                  全屏
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {epgModalOpen ? (
+        <div className="modal-backdrop" onClick={() => setEpgModalOpen(false)}>
+          <div className="modal-card epg-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div className="modal-title">
+                节目单 · {picked?.name || ''}
+                <span className="epg-modal-date">
+                  {new Date(epgTick).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })}
+                </span>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => setEpgModalOpen(false)}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            {epgDayLoading ? (
+              <div className="epg-empty">
+                <span className="spin" /> 正在加载节目单…
+              </div>
+            ) : !epgDay.ok || !epgDay.programs.length ? (
+              <div className="epg-empty">{epgDay.error || '该频道今天暂无节目单'}</div>
+            ) : (
+              <div className="epg-list">
+                {epgDay.programs.map((p, i) => {
+                  const now = Math.max(epgTick, 0)
+                  const isCurrent = p.start <= now && p.end > now
+                  const isPast = p.end <= now
+                  const key = epgKeyOf(p)
+                  const reminded = Boolean(epgReminders[key])
+                  const progress = isCurrent ? Math.min(100, Math.max(0, ((now - p.start) / Math.max(1, p.end - p.start)) * 100)) : 0
                   return (
                     <button
                       type="button"
-                      key={`${c.group}::${c.name}`}
-                      className={`live-channel${picked?.name === c.name ? ' active' : ''}${dead ? ' is-dead' : ''}`}
-                      title={h.ok ? `${h.ok} 条线路已确认可用${ms !== undefined ? `，最快 ${ms}ms` : ''}` : undefined}
-                      onClick={() => void play(c)}
+                      key={`${p.start}-${p.title}-${i}`}
+                      className={`epg-item${isCurrent ? ' is-current' : ''}${isPast ? ' is-past' : ''}`}
+                      onClick={() => onEpgProgramClick(p, isCurrent, isPast)}
+                      title={p.desc || p.title}
                     >
-                      <span className="live-channel-name truncate">{c.name}</span>
-                      {dead ? (
-                        <span className="live-channel-lines live-channel-dead">不可用</span>
-                      ) : ms !== undefined ? (
-                        <span className="live-channel-lines live-channel-speed">{ms}ms</span>
-                      ) : c.urls.length > 1 ? (
-                        <span className="live-channel-lines">
-                          {h.ok ? `${h.ok}/${c.urls.length} 线` : `${c.urls.length} 线`}
-                        </span>
-                      ) : null}
+                      <span className="epg-time">
+                        {formatEpgTime(p.start)}
+                        <span className="epg-time-end">{formatEpgTime(p.end)}</span>
+                      </span>
+                      <span className="epg-main">
+                        <span className="epg-title truncate">{p.title}</span>
+                        {isCurrent ? (
+                          <span className="epg-progress">
+                            <span className="epg-progress-bar">
+                              <i style={{ width: `${progress}%` }} />
+                            </span>
+                            <span className="epg-progress-text">正在播放 · 已播 {Math.round(progress)}%</span>
+                          </span>
+                        ) : p.desc ? (
+                          <span className="epg-desc truncate">{p.desc}</span>
+                        ) : null}
+                      </span>
+                      <span className="epg-action">
+                        {isCurrent ? '播放中' : isPast ? '已结束' : reminded ? '取消提醒' : '提醒我'}
+                      </span>
                     </button>
                   )
                 })}
-                {!shown.length ? (
-                  <div className="field-hint">
-                    {kw
-                      ? '没有匹配的频道。'
-                      : hidden.length
-                        ? `这个分组下 ${hidden.length} 个频道都没探到可用线路，可以点上面的「显示」看看。`
-                        : '这个分组下没有频道。'}
-                  </div>
-                ) : null}
               </div>
-            </div>
+            )}
           </div>
         </div>
       ) : null}

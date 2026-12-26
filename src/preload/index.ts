@@ -16,6 +16,8 @@ import type {
   DanmakuAnimeOption,
   DanmakuLoadResult,
   DanmakuSource,
+  EpgDayResult,
+  EpgNowResult,
   SourcePresetInfo,
   FavoriteItem,
   HistoryItem,
@@ -38,6 +40,9 @@ import type {
   SearchProgress,
   SearchResponse,
   Site,
+  SubtitleCandidate,
+  SubtitleFetchResult,
+  SubtitleSearchResult,
   SiteFavorite,
   TestResult,
   VodDetail
@@ -160,6 +165,7 @@ const api = {
       options?: { timeout?: number; force?: boolean }
     ): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveProbe, urls, options),
     clearHealth: (): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveClearHealth),
+    reportDead: (url: string): Promise<Record<string, LiveHealth>> => ipcRenderer.invoke(IPC.liveReportDead, url),
     /** 动态直播源订阅：地址由用户自行添加，软件不内置任何源 */
     subs: {
       list: (): Promise<LiveSubscription[]> => ipcRenderer.invoke(IPC.liveSubsList),
@@ -370,6 +376,17 @@ const api = {
       ipcRenderer.invoke(IPC.danmakuPickFile),
     test: (apiBase?: string): Promise<TestResult> =>
       ipcRenderer.invoke(IPC.danmakuTest, apiBase)
+  },
+  epg: {
+    now: (channelName: string, epgUrls: string[]): Promise<EpgNowResult> =>
+      ipcRenderer.invoke(IPC.epgNow, channelName, epgUrls),
+    day: (channelName: string, epgUrls: string[]): Promise<EpgDayResult> =>
+      ipcRenderer.invoke(IPC.epgDay, channelName, epgUrls)
+  },
+  subtitle: {
+    search: (keyword: string): Promise<SubtitleSearchResult> =>
+      ipcRenderer.invoke(IPC.subtitleSearch, keyword),
+    fetch: (id: string): Promise<SubtitleFetchResult> => ipcRenderer.invoke(IPC.subtitleFetch, id)
   }
 }
 

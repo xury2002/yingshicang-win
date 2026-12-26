@@ -538,7 +538,7 @@ export interface LoadedSourceConfig {
 }
 
 /**
- * 识别 TVBox / 影音盒子兼容的「多仓」清单：{"urls":[{"name":"...","url":"..."}]}。
+ * 识别 TVBox / 爆米花兼容的「多仓」清单：{"urls":[{"name":"...","url":"..."}]}。
  * 普通单仓配置也有 sites 字段，所以只有「有 urls 且没有 sites」才当作多仓。
  */
 export function extractWarehouses(

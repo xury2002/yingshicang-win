@@ -56,8 +56,8 @@ export function Sidebar(): JSX.Element {
   return (
     <aside className={`sidebar${collapsed ? ' collapsed' : ''}`}>
       <div className="sidebar-brand">
-        <div className="sidebar-logo">T</div>
-        <div className="sidebar-name">影音盒子</div>
+        <div className="sidebar-logo">爆</div>
+        <div className="sidebar-name">爆米花</div>
       </div>
 
       <nav className="sidebar-nav">

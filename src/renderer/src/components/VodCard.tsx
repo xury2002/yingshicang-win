@@ -4,7 +4,7 @@ import { Poster } from '@/components/Poster'
 import { shortSiteName, siteColor } from '@/utils/siteStyle'
 
 /**
- * 一张影片卡（影音盒子风格）。
+ * 一张影片卡（爆米花风格）。
  * - overlay：首页 / 分类页，片名压在底部渐变上，左上角片源角标、左下角评分；
  * - search：搜索结果页，片源角标 + 海报左下角备注，片名在海报下方。
  */

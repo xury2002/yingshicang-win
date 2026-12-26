@@ -28,12 +28,12 @@ function triggerDownload(text: string, filename: string, mime: string): void {
 
 /** 把分享码导出为 .yhshare 文件并触发下载 */
 export function downloadShareFile(code: string): void {
-  triggerDownload(code.trim(), `影音盒子分享-${stamp()}${EXT}`, 'text/plain;charset=utf-8')
+  triggerDownload(code.trim(), `爆米花分享-${stamp()}${EXT}`, 'text/plain;charset=utf-8')
 }
 
 /** 把可读分享 JSON 导出为 .json 文件并触发下载 */
 export function downloadShareJsonFile(json: string): void {
-  triggerDownload(json.trim(), `影音盒子分享-${stamp()}${EXT_JSON}`, 'application/json;charset=utf-8')
+  triggerDownload(json.trim(), `爆米花分享-${stamp()}${EXT_JSON}`, 'application/json;charset=utf-8')
 }
 
 /** 读取 .yhshare 或 .json 分享文件，返回其中的分享文本 */

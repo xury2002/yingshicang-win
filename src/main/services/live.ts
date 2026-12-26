@@ -10,6 +10,7 @@ import { isHttpUrl } from '@shared/liveUrl'
 import { getSettings, saveSettings } from './settings'
 import { fetchText } from './http'
 import { getParsed, listSources } from './sources'
+import { prefetchEpg } from './epg'
 
 /**
  * 电视直播源的解析。
@@ -53,6 +54,24 @@ function normalizeGroup(raw: string): string {
   if (/^(未分组|其他|其它|默认|default|undefined|null)$/i.test(name)) return '其它'
   for (const alias of GROUP_ALIAS) if (alias.re.test(name)) return alias.name
   return name
+}
+
+/** 从 M3U 头部的 x-tvg-url / url-tvg / tvg-url 提取 EPG 地址 */
+export function extractM3uEpgUrls(text: string): string[] {
+  const line = String(text || '')
+    .split(/\r?\n/)
+    .find((l) => /^#EXTM3U/i.test(l.trim()))
+  if (!line) return []
+  const out: string[] = []
+  const re = /(?:x-tvg-url|url-tvg|tvg-url)\s*=\s*"([^"]+)"/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(line))) {
+    for (const part of m[1].split(/[,|]/)) {
+      const u = part.trim()
+      if (/^https?:\/\//i.test(u) && !out.includes(u)) out.push(u)
+    }
+  }
+  return out
 }
 
 export function parseM3u(text: string): RawChannel[] {
@@ -238,6 +257,7 @@ let generation = 0
 export interface SubscriptionSnapshot {
   channels: Array<RawChannel & { source: string; sourceId?: string }>
   sources: LiveSourceStat[]
+  epgUrls?: string[]
 }
 let subscriptionProvider: (() => Promise<SubscriptionSnapshot>) | null = null
 
@@ -287,6 +307,13 @@ export async function loadLive(force = false): Promise<LiveResult> {
   const meta = settings.liveSourceMeta ?? {}
   const customName = (id: string, fallback: string): string => meta[id]?.name?.trim() || fallback
   const stats: LiveSourceStat[] = []
+  const epgUrls = new Set<string>()
+  for (const config of parsed) {
+    for (const live of config.lives) {
+      const epg = String(live.epg ?? '').trim()
+      if (/^https?:\/\//i.test(epg)) epgUrls.add(epg)
+    }
+  }
   const all: Array<RawChannel & { source: string; sourceId?: string }> = []
   /** 拉取失败的配置源直播源，自动清理掉，避免每次进入都显示一堆失效源 */
   const autoRemovedUrls: string[] = []
@@ -299,6 +326,7 @@ export async function loadLive(force = false): Promise<LiveResult> {
         all.push({ ...ch, source: ch.sourceId ? customName(ch.sourceId, ch.source) : ch.source })
       }
       for (const s of snap.sources) stats.push({ ...s, name: customName(s.id, s.name) })
+      for (const u of snap.epgUrls ?? []) epgUrls.add(u)
     } catch (err) {
       console.warn('[live] 读取动态订阅频道失败', err)
     }
@@ -336,6 +364,7 @@ export async function loadLive(force = false): Promise<LiveResult> {
       }
       try {
         const text = await readSource(source, settings.timeout)
+        for (const u of extractM3uEpgUrls(text)) epgUrls.add(u)
         const channels = parseLiveContent(text)
         if (!channels.length) {
           autoRemovedUrls.push(source.url)
@@ -397,10 +426,12 @@ export async function loadLive(force = false): Promise<LiveResult> {
     total: all.length,
     sources: stats,
     sourceSnapshots,
-    removedSourceUrls: [...removedUrls]
+    removedSourceUrls: [...removedUrls],
+    ...(epgUrls.size ? { epgUrls: [...epgUrls] } : {})
   }
   // 期间换过配置源就说明这份结果已经过期了，别写回缓存 —— 照旧把本次结果
   // 返回给调用方（它要的就是当下这一次），但不让它污染下一次。
   if (gen === generation) cache = { at: Date.now(), result }
+  if (epgUrls.size) prefetchEpg([...epgUrls])
   return result
 }

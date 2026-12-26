@@ -18,7 +18,7 @@
   width: 52px;
   height: 52px;
   border-radius: var(--radius-l);
-  background: linear-gradient(135deg, var(--accent), #60a5fa);
+  background: linear-gradient(135deg, var(--accent), #ffb13d);
   color: #fff;
   display: grid;
   place-items: center;
@@ -2110,10 +2110,12 @@
   border-radius: var(--radius-l);
 }
 
-.live-channels-panel {
+.panel.live-channels-panel {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* 频道面板本身不裁剪，分组筛选下拉菜单需要溢出面板显示 */
+  overflow: visible;
 }
 
 .live-stage-head {
@@ -2787,4 +2789,1486 @@ body.live-cinema .live-stage-overlay {
 
 .site-manager-section .list-row {
   min-height: 56px;
+}
+
+/* 直播源分组筛选按钮（魔盒直播 / 神马直播 等） */
+.live-group-filter {
+  position: relative;
+  display: inline-flex;
+}
+
+.live-group-filter-btn {
+  gap: 6px;
+}
+
+.live-group-filter-btn.is-on {
+  background: var(--bg-2);
+  color: var(--text);
+}
+
+.live-group-filter-label {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-group-filter-caret {
+  transform: rotate(90deg);
+  opacity: 0.7;
+  transition: transform var(--dur) var(--ease);
+}
+
+.live-group-filter-btn.is-on .live-group-filter-caret {
+  transform: rotate(-90deg);
+}
+
+.live-group-filter-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: auto;
+  z-index: 60;
+  min-width: 210px;
+  max-width: 280px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--radius);
+  background: var(--surface-overlay);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-2);
+  -webkit-backdrop-filter: var(--glass-blur-light);
+  backdrop-filter: var(--glass-blur-light);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: live-group-filter-in 140ms var(--ease) both;
+}
+
+@keyframes live-group-filter-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.live-group-filter-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+
+.live-group-filter-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.live-group-filter-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.live-group-filter-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.live-group-filter-item-count {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.live-group-filter-item.active .live-group-filter-item-count {
+  color: var(--accent);
+}
+
+/* 字幕搜索与匹配结果列表 */
+.sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding: 2px;
+}
+
+.sub-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.sub-item-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sub-item-title {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.sub-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   直播页 · 影视仓 TV 风格全屏舞台（深色 + 左侧双列 + 顶部浮层 + 底部信息/控制条）
+   ========================================================================== */
+body.live-tv-mode,
+body.live-tv-mode .app-shell,
+body.live-tv-mode .app-main,
+body.live-tv-mode .app-content {
+  background: #0b0d10 !important;
+}
+
+body.live-tv-mode .app-content {
+  overflow: hidden !important;
+}
+
+.page.live-tv-page {
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 !important;
+  overflow: hidden;
+  background: #0b0d10;
+  animation: none;
+}
+
+.live-tv-page > .banner {
+  display: none;
+}
+
+.ltv-shell {
+  --ltv-side-w: 326px;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  background: #0b0d10;
+  overflow: hidden;
+}
+
+/* 分步隐藏：0=两列都显示，1=隐藏分类栏，2=两列都隐藏 */
+.ltv-shell.ltv-side-stage-1 {
+  --ltv-side-w: 196px;
+}
+
+.ltv-shell.ltv-side-stage-2 {
+  --ltv-side-w: 0px;
+}
+
+/* 左侧双列：悬浮在画面上方的毛玻璃半透明面板 */
+.ltv-side {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 25;
+  display: flex;
+  width: var(--ltv-side-w);
+  height: 100%;
+  overflow: hidden;
+  border-radius: 0 18px 18px 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(244, 247, 251, 0.3) 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.28);
+  -webkit-backdrop-filter: blur(36px) saturate(200%);
+  backdrop-filter: blur(36px) saturate(200%);
+  box-shadow: 8px 0 30px rgba(0, 0, 0, 0.28);
+  transition: width 0.22s var(--ease);
+}
+
+.ltv-groups {
+  flex: 0 0 auto;
+  width: 130px;
+  height: 100%;
+  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.1);
+  color: #1b1d22;
+  scrollbar-width: none;
+  transition:
+    width 0.22s var(--ease),
+    padding 0.22s var(--ease),
+    opacity 0.18s var(--ease);
+}
+
+.ltv-shell.ltv-side-stage-1 .ltv-groups {
+  width: 0;
+  padding-left: 0;
+  padding-right: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ltv-groups::-webkit-scrollbar,
+.ltv-channels::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.ltv-group {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: #2a2d34;
+  font-size: 15px;
+  font-weight: 700;
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.ltv-group:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.ltv-group.active {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(255, 106, 26, 0.35);
+}
+
+.ltv-channels {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 10px 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.06);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+  transition:
+    width 0.22s var(--ease),
+    padding 0.22s var(--ease),
+    opacity 0.18s var(--ease);
+}
+
+.ltv-shell.ltv-side-stage-2 .ltv-groups,
+.ltv-shell.ltv-side-stage-2 .ltv-channels {
+  width: 0;
+  flex: 0 0 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ltv-channel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 42px;
+  padding: 0 14px 0 18px;
+  border: 0;
+  background: transparent;
+  color: #1e2127;
+  font-size: 15px;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+
+.ltv-channel:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.ltv-channel.active {
+  background: rgba(255, 106, 26, 0.16);
+  color: #c2410c;
+}
+
+.ltv-channel.is-dead {
+  opacity: 0.45;
+}
+
+.ltv-channel-name {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ltv-channel-ms {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: #7a808a;
+  font-variant-numeric: tabular-nums;
+}
+
+.ltv-empty {
+  padding: 16px 14px;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.ltv-home-btn {
+  flex: 0 0 auto;
+  height: 36px;
+  margin: 0 6px 4px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.06);
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ltv-home-btn:hover {
+  background: rgba(0, 0, 0, 0.12);
+  color: #111;
+}
+
+.ltv-side-toggle {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+  width: 22px;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 12px 12px 0;
+  background: rgba(255, 255, 255, 0.94);
+  color: #333;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 2px 0 8px rgba(0, 0, 0, 0.2);
+  transition: background var(--dur) var(--ease);
+}
+
+.ltv-side-toggle:hover {
+  background: #fff;
+  color: var(--accent);
+}
+
+/* 右侧主舞台 */
+.ltv-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  background: #000;
+}
+
+.ltv-stage-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+}
+
+.ltv-stage-wrap .live-stage {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: #000;
+  overflow: hidden;
+}
+
+.ltv-stage-wrap .live-stage .art-video-player {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.ltv-stage-wrap .live-stage video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
+}
+
+.live-tv-page .live-stage .art-bottom,
+.live-tv-page .live-stage .art-controls,
+.live-tv-page .live-stage .art-layers {
+  display: none !important;
+}
+
+.ltv-placeholder {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #6b7280;
+  font-size: 15px;
+  background: radial-gradient(circle at 50% 40%, #1a1e26, #050607 70%);
+}
+
+/* 顶部浮层：左上源分组筛选 + 右上直播源管理胶囊 */
+.ltv-topbar {
+  position: absolute;
+  left: calc(var(--ltv-side-w) + 16px);
+  right: 16px;
+  top: 14px;
+  transition: left 0.22s var(--ease);
+  z-index: 44;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.ltv-topbar > * {
+  pointer-events: auto;
+}
+
+.ltv-filter {
+  position: relative;
+}
+
+.ltv-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.ltv-filter-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ltv-filter-tag {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.95;
+}
+
+.ltv-filter-caret {
+  font-size: 10px;
+  opacity: 0.85;
+  margin-left: 2px;
+}
+
+.ltv-filter-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  min-width: 190px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(22, 24, 30, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ltv-filter-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #d5d8df;
+  font-size: 14px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ltv-filter-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.ltv-filter-item.active {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.ltv-filter-item-count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+/* 直播源管理：固定在右上角，收起时是浅色胶囊条，展开时下拉面板 */
+.live-tv-page .live-source-panel {
+  position: fixed;
+  top: 62px;
+  right: 16px;
+  left: auto;
+  z-index: 70;
+  margin: 0 !important;
+  width: auto;
+  max-width: min(640px, calc(100vw - 360px));
+  padding: 8px 12px !important;
+  border-radius: 16px !important;
+  background: rgba(240, 241, 244, 0.95) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  color: #1c1e22 !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42) !important;
+  max-height: calc(100vh - 96px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.live-tv-page .live-source-panel.is-collapsed {
+  padding: 8px 12px !important;
+}
+
+.live-tv-page .live-source-head {
+  margin: 0 !important;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+}
+
+.live-tv-page .live-source-heading {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.live-tv-page .live-source-heading .text-3 {
+  display: none !important;
+}
+
+.live-tv-page .live-subscription-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #1c1e22 !important;
+  white-space: nowrap;
+}
+
+.live-tv-page .live-source-tools {
+  flex-wrap: nowrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.live-tv-page .live-source-tools-stat {
+  display: none !important;
+}
+
+.live-tv-page .live-source-tools .btn {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.06);
+  color: #2a2d34 !important;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.live-tv-page .live-source-tools .btn:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.12);
+  color: #111 !important;
+}
+
+.live-tv-page .live-source-tools .btn.is-on {
+  background: var(--accent);
+  color: #fff !important;
+}
+
+.live-tv-page .live-source-body {
+  margin-top: 10px;
+  max-height: calc(100vh - 168px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.live-tv-page .live-source-row {
+  background: rgba(255, 255, 255, 0.72) !important;
+  border-color: rgba(0, 0, 0, 0.08) !important;
+  color: #1c1e22 !important;
+}
+
+.live-tv-page .live-source-row:hover {
+  background: #fff !important;
+  border-color: var(--accent-border) !important;
+}
+
+.live-tv-page .live-source-row.active {
+  border-color: var(--accent) !important;
+}
+
+.live-tv-page .live-source-meta .text-3,
+.live-tv-page .live-source-count,
+.live-tv-page .live-source-body .text-3,
+.live-tv-page .live-source-note {
+  color: #6b7280 !important;
+}
+
+.live-tv-page .live-source-name {
+  color: #1c1e22 !important;
+}
+
+.live-tv-page .live-source-body .input {
+  background: rgba(255, 255, 255, 0.9);
+  color: #1c1e22;
+  border-color: rgba(0, 0, 0, 0.12);
+}
+
+/* 底部频道信息面板 */
+.ltv-info {
+  position: absolute;
+  left: calc(50% + var(--ltv-side-w) / 2);
+  bottom: 14px;
+  transition: left 0.22s var(--ease);
+  transform: translateX(-50%);
+  z-index: 47;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 280px;
+  max-width: min(500px, calc(100% - var(--ltv-side-w) - 520px));
+  padding: 10px 16px 10px 12px;
+  border-radius: 14px;
+  background: rgba(20, 22, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  box-sizing: border-box;
+}
+
+.ltv-info-badge {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.ltv-info-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ltv-info-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ltv-info-num-text {
+  flex: 0 0 auto;
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--accent);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.ltv-info-name {
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.ltv-tag {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #f3f4f6;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+.ltv-tag-btn,
+.ltv-tag-epg {
+  cursor: pointer;
+}
+
+.ltv-tag-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.ltv-tag-epg {
+  color: var(--accent);
+  border-color: rgba(255, 106, 26, 0.55);
+  background: rgba(255, 106, 26, 0.12);
+}
+
+.ltv-info-show {
+  font-size: 13px;
+  color: #ffb37a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ltv-info-next {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 底部控制条 */
+.ltv-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 46;
+  height: 62px;
+  padding: 0 20px 6px calc(var(--ltv-side-w) + 20px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: padding-left 0.22s var(--ease);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.72) 100%);
+}
+
+.ltv-ctrl {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(235, 237, 240, 0.92);
+  color: #1c1e22;
+  font-size: 15px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.ltv-ctrl:hover {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+
+.ltv-ctrl:active {
+  transform: scale(0.97);
+}
+
+/* ===================== 直播测速进度 / 仅显示可用 / 编码展示 / 线路菜单 ===================== */
+
+.ltv-channel {
+  height: 48px;
+}
+
+.ltv-channel-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ltv-channel-name {
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.ltv-channel-meta {
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #7a808a;
+  line-height: 1.2;
+}
+
+.ltv-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ltv-option-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  background: rgba(20, 22, 28, 0.62);
+  color: #d5d8df;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.ltv-option-btn:hover {
+  background: rgba(20, 22, 28, 0.8);
+  color: #fff;
+}
+
+.ltv-option-btn.is-on {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(255, 106, 26, 0.32);
+}
+
+.ltv-option-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.ltv-option-btn.is-on .ltv-option-dot {
+  background: #fff;
+}
+
+/* 测速进度条 */
+.ltv-progress {
+  position: absolute;
+  left: calc(50% + var(--ltv-side-w) / 2);
+  top: 14px;
+  transform: translateX(-50%);
+  z-index: 48;
+  min-width: 300px;
+  max-width: min(440px, calc(100% - var(--ltv-side-w) - 40px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(20, 22, 28, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  box-sizing: border-box;
+  transition: left 0.22s var(--ease);
+}
+
+.ltv-progress-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ltv-progress-cancel {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ltv-progress-cancel:hover {
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.ltv-progress-bar {
+  margin-top: 8px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.ltv-progress-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--accent), #ffb13d);
+  transition: width 0.25s var(--ease);
+}
+
+/* 当前线路测速摘要（分辨率 · 编码 · 延迟） */
+.ltv-line-meta {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #8fd3ff;
+  line-height: 1.2;
+}
+
+/* 线路选择菜单 */
+.ltv-line-picker {
+  position: relative;
+  display: inline-flex;
+}
+
+.ltv-tag-btn.is-open {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.ltv-line-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 60;
+  width: 292px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(20, 22, 28, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ltv-line-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #e5e7eb;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ltv-line-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ltv-line-item.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.ltv-line-item.is-dead {
+  opacity: 0.55;
+}
+
+.ltv-line-index {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ltv-line-item.active .ltv-line-index {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.ltv-line-info {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ltv-line-tech {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ltv-line-state {
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+/* ===================== 节目单弹窗 ===================== */
+
+.modal-card.epg-modal {
+  max-width: 580px;
+  width: 92vw;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px;
+}
+
+.epg-modal-date {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.epg-list {
+  margin-top: 4px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+
+.epg-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.epg-item:hover {
+  background: var(--surface-2);
+}
+
+.epg-item.is-past {
+  opacity: 0.5;
+}
+
+.epg-item.is-current {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.epg-time {
+  flex: 0 0 auto;
+  width: 46px;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.epg-time-end {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.epg-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.epg-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.epg-desc {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.epg-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.epg-progress-bar {
+  flex: 0 0 110px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.epg-progress-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.epg-progress-text {
+  font-size: 11px;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.epg-action {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.epg-item.is-current .epg-action {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+
+.epg-empty {
+  padding: 28px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* 字幕样式设置面板（播放页字幕弹窗内） */
+.sub-style-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.sub-style-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 28px;
+}
+
+.sub-style-label {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.sub-style-value {
+  flex: 0 0 auto;
+  min-width: 48px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.sub-style-hint {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.sub-style-row input[type='range'] {
+  flex: 0 0 120px;
+  accent-color: var(--accent);
+}
+
+.sub-color-dot {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  padding: 0;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.sub-color-dot.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.sub-style-row .btn.is-on {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+
+/* 直播频道搜索框与收藏星标 */
+.ltv-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  width: 168px;
+  padding: 0 10px;
+  border-radius: 18px;
+  background: rgba(20, 22, 28, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  box-sizing: border-box;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition: width 0.2s var(--ease), background var(--dur) var(--ease);
+}
+
+.ltv-search:focus-within,
+.ltv-search.has-value {
+  width: 216px;
+  background: rgba(20, 22, 28, 0.86);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+.ltv-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+.ltv-search-input::placeholder {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.ltv-search-clear {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+}
+
+.ltv-search-clear:hover {
+  background: var(--accent);
+}
+
+.ltv-channel {
+  cursor: pointer;
+}
+
+.ltv-channel-star {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.ltv-channel-star:hover {
+  background: rgba(0, 0, 0, 0.08);
+  color: #f59e0b;
+  transform: scale(1.08);
+}
+
+.ltv-channel-star.is-on {
+  color: #f59e0b;
+}
+
+.ltv-channel-star.is-on svg {
+  fill: currentColor;
+}
+
+/* 播放页：跳过片头按钮与播放列表弹窗 */
+.player-skip-intro {
+  position: absolute;
+  right: 16px;
+  bottom: 72px;
+  z-index: 36;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 18px;
+  background: rgba(20, 22, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  transition: background var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.player-skip-intro:hover {
+  background: var(--accent);
+  border-color: transparent;
+  transform: translateY(-1px);
+}
+
+.modal-card.playlist-modal {
+  max-width: 700px;
+  width: 92vw;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.playlist-count {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.playlist-lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  max-height: 82px;
+  overflow-y: auto;
+}
+
+.playlist-episodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.playlist-ep {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.playlist-ep:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.playlist-ep.active {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 700;
 }

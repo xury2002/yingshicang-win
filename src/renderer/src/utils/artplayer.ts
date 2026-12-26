@@ -558,7 +558,7 @@ export function createArt(el: HTMLDivElement, opts: ArtOptions): Artplayer {
     aspectRatio: true,
     miniProgressBar: true,
     airplay: true,
-    theme: opts.accent ?? '#2563EB',
+    theme: opts.accent ?? '#FF6A1A',
     lang: 'zh-CN',
     moreVideoAttr: (typeof opts.referer === 'function' ? opts.referer() : opts.referer) || proxyMatch
       ? { crossOrigin: 'anonymous' }

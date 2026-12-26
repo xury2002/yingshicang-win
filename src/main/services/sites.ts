@@ -84,7 +84,7 @@ export async function buildSitesExportData(): Promise<{ payload: Record<string, 
 
   const payload = {
     format: 'tvbox-desktop/1',
-    name: '影音盒子来源配置',
+    name: '爆米花来源配置',
     notice: '已按首页来源列表顺序导出。',
     sites: sites.map((site, order) => ({
       key: site.key,

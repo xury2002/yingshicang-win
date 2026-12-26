@@ -24,3 +24,6 @@ resources/ffmpeg/
 # 真实站点联调脚本与配置样例仅保留本地
 scripts/apply-sources.mjs
 samples/demo-config.json
+
+shots-*/
+*.miora

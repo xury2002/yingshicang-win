@@ -1,5 +1,5 @@
 appId: com.yingshicang.win
-productName: 影音盒子
+productName: 爆米花
 copyright: Copyright © 2026
 
 directories:
@@ -29,7 +29,7 @@ win:
       arch: [x64]
     - target: zip
       arch: [x64]
-  artifactName: YingyinHezi-${version}-${arch}.${ext}
+  artifactName: Baomihua-${version}-${arch}.${ext}
 
 nsis:
   oneClick: false
@@ -37,7 +37,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: 影音盒子
+  shortcutName: 爆米花
   deleteAppDataOnUninstall: false
   include: build/installer.nsh
 

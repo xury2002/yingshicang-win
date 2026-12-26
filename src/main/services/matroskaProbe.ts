@@ -120,7 +120,7 @@ function parseAudio(
 }
 
 function parseTracks(buf: Buffer, start: number, end: number): MediaProbe | undefined {
-  const probe: MediaProbe = { audio: [], hdr: false, dolbyVision: false }
+  const probe: MediaProbe = { audio: [], subtitles: [], hdr: false, dolbyVision: false }
   forEachChild(buf, start, end, (id, entryStart, entryEnd) => {
     if (id !== ID_TRACK_ENTRY) return
     let trackType = 0
@@ -149,6 +149,9 @@ function parseTracks(buf: Buffer, start: number, end: number): MediaProbe | unde
     } else if (trackType === 2 && audio) {
       const track = audio as MediaProbe['audio'][number]
       probe.audio.push({ ...track, codec, language: language || undefined, title: title || undefined })
+    } else if (trackType === 0x11 && codec) {
+      // Matroska TrackType 17 = subtitle：记录内嵌字幕轨，供播放页判断原片是否自带字幕
+      probe.subtitles!.push({ codec, language: language || undefined, title: title || undefined })
     }
   })
   if (!probe.video && probe.audio.length === 0) return undefined

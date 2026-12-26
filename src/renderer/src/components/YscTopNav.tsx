@@ -1,23 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useApp } from '@/store/useApp'
 import { activeNavId, NAV_TILES } from './navItems'
 import { Icon } from './icons'
 
 /**
- * 顶部栏：品牌、主页触发的 macOS 风格导航展开区与全局搜索。
+ * 顶部栏：品牌与主页触发的 macOS 风格导航展开区（主页不再显示搜索框，搜索入口在导航里）。
  */
 export function YscTopNav(): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
-  const searchHistory = useApp((s) => s.searchHistory)
-  const removeSearchHistory = useApp((s) => s.removeSearchHistory)
-  const clearSearchHistory = useApp((s) => s.clearSearchHistory)
 
-  const [keyword, setKeyword] = useState('')
-  const [open, setOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
   const navTriggerRef = useRef<HTMLButtonElement>(null)
   const navCloseTimer = useRef<number | null>(null)
   const suppressNavFocus = useRef(false)
@@ -28,44 +21,24 @@ export function YscTopNav(): JSX.Element {
   const activeId = useMemo(() => activeNavId(location.pathname, tabParam), [location.pathname, tabParam])
 
   useEffect(() => {
-    if (location.pathname === '/search') {
-      setKeyword(new URLSearchParams(location.search).get('wd') ?? '')
-    }
-  }, [location])
-
-  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const target = e.target as HTMLElement | null
       const inEditable =
         target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable
+      if (inEditable || document.querySelector('.modal-backdrop')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        inputRef.current?.focus()
-        inputRef.current?.select()
-        setOpen(true)
+        navigate('/search')
         return
       }
-      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !inEditable && !document.querySelector('.modal-backdrop')) {
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault()
-        inputRef.current?.focus()
-        setOpen(true)
+        navigate('/search')
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
-
-  function submit(target?: string): void {
-    const wd = (target ?? keyword).trim()
-    if (!wd) return
-    setKeyword(wd)
-    setOpen(false)
-    navigate(`/search?wd=${encodeURIComponent(wd)}`, { state: { forceSearch: Date.now() } })
-  }
-
-  const filteredHistory = keyword.trim()
-    ? searchHistory.filter((h) => h.toLowerCase().includes(keyword.trim().toLowerCase()))
-    : searchHistory
+  }, [navigate])
 
   const clearNavClose = (): void => {
     if (navCloseTimer.current !== null) {
@@ -129,7 +102,7 @@ export function YscTopNav(): JSX.Element {
               closeNav()
             }}
           >
-            <span className="ysc-brand-logo">影音盒子</span>
+            <span className="ysc-brand-logo">爆米花</span>
           </button>
           <button
             ref={navTriggerRef}
@@ -174,69 +147,6 @@ export function YscTopNav(): JSX.Element {
             ))}
           </div>
         </div>
-
-        <div className="ysc-head-search">
-          <span className="ysc-head-search-icon">
-            <Icon name="search" size={15} />
-          </span>
-          <input
-            ref={inputRef}
-            value={keyword}
-            placeholder="搜索影片、剧集、动漫…（回车聚合全部站点）"
-            onFocus={() => setOpen(true)}
-            onBlur={() => setOpen(false)}
-            onChange={(e) => {
-              setKeyword(e.target.value)
-              setOpen(true)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') submit()
-              else if (e.key === 'Escape') setOpen(false)
-            }}
-          />
-          {keyword ? (
-            <button
-              type="button"
-              className="ysc-head-search-clear"
-              aria-label="清空搜索词"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setKeyword('')
-                setOpen(true)
-                inputRef.current?.focus()
-              }}
-            >
-              <Icon name="close" size={12} />
-            </button>
-          ) : null}
-          {open && filteredHistory.length > 0 ? (
-            <div className="ysc-head-history" onMouseDown={(e) => e.preventDefault()}>
-              <div className="ysc-head-history-head">
-                <span>最近搜索</span>
-                <button type="button" onClick={clearSearchHistory}>
-                  清空
-                </button>
-              </div>
-              {filteredHistory.map((item) => (
-                <div key={item} className="ysc-head-history-item" onClick={() => submit(item)}>
-                  <Icon name="clock" size={13} />
-                  <span className="truncate">{item}</span>
-                  <button
-                    type="button"
-                    title="删除"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      removeSearchHistory(item)
-                    }}
-                  >
-                    <Icon name="close" size={11} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
       </div>
     </header>
   )

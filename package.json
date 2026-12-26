@@ -1,7 +1,7 @@
 {
-  "name": "yingshicang-win",
-  "version": "1.0.11",
-  "description": "影音盒子 - Windows 本地桌面播放器外壳，提供播放界面、常用控制与用户数据管理，不内置媒体内容",
+  "name": "baomihua",
+  "version": "1.0.21",
+  "description": "爆米花 - Windows 本地桌面播放器外壳，提供播放界面、常用控制与用户数据管理，不内置媒体内容",
   "main": "./out/main/index.js",
   "license": "MIT",
   "private": true,
